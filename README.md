@@ -10,7 +10,8 @@ For Into the Breach 1.2.93 on Windows, with the Into the Breach Mod Loader
 
 ## Installing
 
-Download the installer, unzip it anywhere, and press `install.cmd`. It finds
+Download **[ITB_Access_Installer-2.13.21.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.13.21.zip)**,
+unzip it anywhere, and press `install.cmd`. It finds
 your copy of the game by asking Steam where its libraries are, installs the
 Mod Loader, this mod and NVDA's controller client, and says out loud what it
 is doing at each step.
