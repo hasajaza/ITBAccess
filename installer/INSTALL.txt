@@ -1,0 +1,97 @@
+Into the Breach - accessibility for blind players
+=================================================
+
+TO INSTALL: press install.cmd
+
+That is all. It finds your copy of Into the Breach, installs everything it
+needs, and says out loud what it is doing at each step. It takes a few
+seconds.
+
+If Windows asks you to allow it to make changes, answer yes. That is
+because Into the Breach usually lives in Program Files, which needs
+permission to write to.
+
+Then start Into the Breach. About a second after the mods finish loading
+you will hear:
+
+    Into the Breach accessibility ready
+
+
+WHAT IT INSTALLS
+----------------
+
+  Into the Breach Mod Loader 2.9.6   into the game's own folder
+  ITB Access Speech                  into the game's mods folder
+  NVDA's controller client           beside the speech companion
+
+Nothing else is needed.
+
+Speech goes through your own screen reader. JAWS needs nothing installed
+at all. NVDA needs its controller client, which this installer puts in
+place for you. If you use neither, the voice built into Windows is used
+instead. Reading numbers off the screen uses Windows' own OCR, so there is
+nothing further to download for that either.
+
+One thing about JAWS: the game will not start while JAWS is running, so
+the order that works is close JAWS, start the game, start JAWS again. The
+mod notices JAWS arriving and switches to it on its own.
+
+
+A BOX CALLED "RESTART REQUIRED"
+-------------------------------
+
+The installer settles the one setting that causes this, so you should not
+see it. If you do see it - on a copy of the game that has never been run,
+or after the game has rewritten its own settings - it is the mod loader
+saying it has changed a setting and needs the game restarted.
+
+That box cannot be reached by keyboard. Nothing of this mod is running at
+that moment: with that setting wrong, the mod loader never loads a single
+mod, so there is no speech and no keys. The box is the only way out, and
+it takes the mouse.
+
+Press its FIRST button, "OK, QUIT", which closes the game at once. The
+other button, "GOT IT, I'LL RESTART LATER", leaves the game running and
+the setting is then undone when you quit normally - which is why the box
+comes back every time.
+
+To press it with NVDA: recognise the screen with NVDA and R, move the
+review cursor onto "OK, QUIT", bring the mouse there with NVDA and numpad
+slash, then click with numpad slash on its own. With JAWS, use the JAWS
+cursor and click it there.
+
+Or close the game and run install.cmd again: it writes the setting for
+you, and then the box has no reason to appear.
+
+
+IF IT CANNOT FIND THE GAME
+--------------------------
+
+It will ask you to type the folder. The usual one is:
+
+    C:\Program Files (x86)\Steam\steamapps\common\Into the Breach
+
+You can also give it the folder straight away, without the search. Open a
+Command Prompt in this folder and type:
+
+    install.cmd "D:\Games\Into the Breach"
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+
+Everything the installer said is written to install.log, in this folder.
+Send that.
+
+
+THE KEYS, AND REPORTING A PROBLEM
+---------------------------------
+
+README.md in this folder has the full key list, how speech output works,
+what is known not to work yet, and what to send with a bug report. The
+same file is installed alongside the mod.
+
+Please read the part headed "Status: beta" before you start. The short
+version: this has been built and used by one blind player on one machine
+at 1920 by 1080. If something will not activate or reads the wrong thing,
+your screen resolution is the first thing to tell me.
