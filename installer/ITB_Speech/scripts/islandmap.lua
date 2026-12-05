@@ -2412,7 +2412,15 @@ ITBIslandMap.itemsForTest = items
 -- 2.13.26: so Shift+F11 can ask this screen what it is still
 -- guessing. Additive; nothing about the screen changes.
 if ITBAim ~= nil and ITBAim.register then
-	ITBAim.register("the island map", function() return items() end, "centre")
+	ITBAim.register("the island map", function() return items() end, "centre",
+		{
+		  active = function() return ITBIslandMap.active end,
+		  --[[ Through the module table on purpose: aimAt is a local
+		       declared further down this file, so naming it here would
+		       compile to a nil global. Fifth time that trap has been
+		       set in this mod and the first time it was caught before
+		       shipping. --]]
+		  aim = function(it) return ITBIslandMap.aimAt(it) end })
 end
 function ITBIslandMap.focusedRegionState()
     if not I.active or I.briefing then return nil end

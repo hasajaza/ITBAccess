@@ -1,4 +1,4 @@
--- ITB Speech 2.13.27
+-- ITB Speech 2.13.28
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.27",
+	version = "2.13.28",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -473,6 +473,56 @@ function ITBSpeech.panelShift()
 		shift = now - 45
 	end)
 	return shift
+end
+
+--[[
+	THE BOTTOM-LEFT STACK: x with the centre, y with the bottom edge.
+
+	2.13.28, and the Mod Loader's own source settles it. His 15:43 log:
+
+	    15:42:58  click requested at render (301,681) of 1536x865
+	    15:42:59  LoaderUi: window "Mod Content" ... 8 pressable widget(s)
+	    15:43:00  MainMenu: Profile click ... left the main menu
+
+	three times over. He pressed Profile and the Mod Content window
+	opened. modui/modcontent.lua:70 is why:
+
+	    local btn = MainMenuButton("short"):pospx(0, ScreenSizeY() - 186)
+
+	and ui/widgets/mainmenubutton.lua gives "short" 345 by 40. So on a
+	865-tall render that button covers x 0 to 345, y 679 to 719, and the
+	click at (301,681) is two pixels inside it. The loader pins its own
+	button to the BOTTOM of the window, one slot above the game's own
+	Profile button - which only works at every resolution if the game's
+	bottom-left stack is pinned to the bottom too.
+
+	The top five rows are not. They are centred, and his own log proves
+	it: the click at render (301,359) raised NewGame_Confirm_Title, "You
+	currently have a game in progress", at 1536 x 865. So this one screen
+	holds two anchors at once, and the measured distance from the bottom
+	is what the four lower stops keep.
+
+	The screenshots were taken at a 721-tall render, so that is the
+	height their distance from the bottom was measured against.
+--]]
+local SHOT_H = 721
+
+--[[
+	x is pinned as well, and a test caught that before he had to.
+
+	The loader puts its own button at x 0 and makes it 345 wide, so the
+	stack is left-aligned; the game's Profile button is 412 wide and its
+	Achievements and Statistics 300. A centred x is inside all three at
+	1280 and at 1536, and at 1920 x 1081 it is 493 - past the right edge
+	of a 412-wide button and nowhere near a 300-wide one. So both axes
+	are pinned here, which is also what a corner-anchored cluster means.
+
+	At 1280 x 721 this is the same number the centred conversion gave,
+	to half a pixel, because 960/1.5 = 640 = 1280/2.
+--]]
+function ITBSpeech.bottomPoint(sx, sy)
+	local upFromBottom = SHOT_H - (sy or 0) / MEASURED_PER_RENDER
+	return (sx or 0) / MEASURED_PER_RENDER, ScreenSizeY() - upFromBottom
 end
 
 --[[ The mech screen. Left pin in x, centre in y. --]]
@@ -1534,7 +1584,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.27: initialization successful")
+	LOG("ITB Speech 2.13.28: initialization successful")
 end
 
 --[[
@@ -1896,6 +1946,24 @@ function speechMod:load(options, version)
 		LOG("ITB Speech: options module loaded")
 	else
 		LOGF("ITB Speech: options module FAILED to load: %s", tostring(errOp))
+	end
+
+	--[[
+		2.13.28: the language window, which is drawn over the options one
+		and had no reader at all - his 15:42 log has the window opening,
+		all eighteen of its strings reaching the mod, and nothing said.
+		Loaded after options so that options' own visible() can see
+		ITBLanguage.active and stand aside.
+	--]]
+	local okLang, errLang = pcall(function()
+		require(self.scriptPath .. "languagewindow")
+		ITBLanguage.install()
+	end)
+	if okLang then
+		LOG("ITB Speech: language window module loaded")
+	else
+		LOGF("ITB Speech: language window module FAILED to load: %s",
+			tostring(errLang))
 	end
 
 	--[[ The Customize Squad screen, which the hangar's Edit Squad opens. --]]
@@ -2932,7 +3000,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.27)")
+	LOG("ITB Speech: loading successful (2.13.28)")
 end
 
 return speechMod

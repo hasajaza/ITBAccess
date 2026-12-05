@@ -605,7 +605,25 @@ ITBHangar.itemsForTest = function() return items() end
 -- 2.13.26: so Shift+F11 can ask this screen what it is still
 -- guessing. Additive; nothing about the screen changes.
 if ITBAim ~= nil and ITBAim.register then
-	ITBAim.register("the hangar", function() return items() end, "centre")
+	--[[ This screen keeps no measurements: each stop carries a key and
+	     pointFor answers with the game's own rect where there is one and
+	     the loader's own offsets where there is not. So the probe is
+	     given names and asks pointFor for the point. --]]
+	ITBAim.register("the hangar", function()
+		local out = {}
+		for _, it in ipairs(items()) do
+			out[#out + 1] = { name = it.key or "a reading with no button",
+			                  key = it.key }
+		end
+		return out
+	end, "centre", {
+		  active = function() return ITBHangar.active end,
+		  aim = function(it)
+			if it.key == nil then return nil end
+			local p = pointFor(it.key)
+			if type(p) == "table" then return p.x, p.y end
+			return nil
+		  end })
 end
 ITBHangar.pointForTest = function(key) return pointFor(key) end
 

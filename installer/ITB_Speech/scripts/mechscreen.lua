@@ -4784,7 +4784,10 @@ ITBMechScreen.itemsForTest = items
 -- 2.13.26: so Shift+F11 can ask this screen what it is still
 -- guessing. Additive; nothing about the screen changes.
 if ITBAim ~= nil and ITBAim.register then
-	ITBAim.register("the mech screen", function() return items() end, "panel")
+	ITBAim.register("the mech screen", function() return items() end, "panel",
+		{
+		  active = function() return ITBMechScreen.active end,
+		  aim = function(it) return aimOf(it, true) end })
 end
 ITBMechScreen.knownForTest = knownFor
 

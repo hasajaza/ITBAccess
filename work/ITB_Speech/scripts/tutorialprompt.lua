@@ -221,7 +221,9 @@ end
 -- 2.13.26: so Shift+F11 can ask this screen what it is still
 -- guessing. Additive; nothing about the screen changes.
 if ITBAim ~= nil and ITBAim.register then
-	ITBAim.register("the tutorial prompt", function() return items() end, "centre")
+	ITBAim.register("the tutorial prompt", function() return items() end, "centre",
+		{
+		  active = function() return ITBTutorialPrompt.active end })
 end
 
 return ITBTutorialPrompt

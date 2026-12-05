@@ -278,8 +278,21 @@ end
 
 -- --------------------------------------------------------------- acting
 
+--[[
+	2.13.28: the language window is drawn OVER this one and owns the keys.
+
+	    "in the options language screen is not read"
+
+	Part of why: Options_Title stays up behind it, so this reader went on
+	walking the options list under a modal the player could not see. Same
+	rule as the Mod Content list over the main menu and the results screen
+	over the island map - whatever is on top owns the arrows.
+--]]
 local function visible()
-	return ITBScreenText ~= nil and ITBScreenText.visible("Options_Title")
+	if ITBScreenText == nil then return false end
+	if ITBLanguage ~= nil and ITBLanguage.active then return false end
+	if ITBScreenText.visible("Language_Title") then return false end
+	return ITBScreenText.visible("Options_Title")
 end
 
 local function verifyToggle(item, before)
