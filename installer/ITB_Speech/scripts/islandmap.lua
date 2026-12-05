@@ -668,9 +668,13 @@ local STATUS = {
 	{ kind = "info", name = "Power grid",   sx = 987,  sy = 37 },
 	{ kind = "info", name = "Grid defense", sx = 1262, sy = 33 },
 	{ kind = "info", name = "People",       sx = 1437, sy = 37 },
-	{ kind = "mech", name = "Mech 1",       sx = 150,  sy = 343 },
-	{ kind = "mech", name = "Mech 2",       sx = 150,  sy = 538 },
-	{ kind = "mech", name = "Mech 3",       sx = 150,  sy = 733 },
+	--[[ The three mech tabs are not placed from a measurement: tabPoint
+	     below works them out from the game's own formula. The measured
+	     pair is kept so that a reader of this table sees roughly where
+	     they are on screen. --]]
+	{ kind = "mech", name = "Mech 1", tab = 1, sx = 150, sy = 343 },
+	{ kind = "mech", name = "Mech 2", tab = 2, sx = 150, sy = 538 },
+	{ kind = "mech", name = "Mech 3", tab = 3, sx = 150, sy = 733 },
 }
 
 -- ---------------------------------------------------------- which island
@@ -2640,7 +2644,80 @@ ITBIslandMap.mechArtRects = mechArtRects
 	with an optional nudge given in screenshot pixels so the retry
 	offsets below mean the same thing however the map is drawn.
 --]]
+--[[
+	THE THREE MECH TABS, FROM THE GAME'S OWN ARITHMETIC.
+
+	2.13.24. These are the only stops on this screen that are not placed
+	from the centre, and the two builds before this one each got them
+	wrong in a different direction:
+
+	    2.13.22 and earlier   render (356,374) - 128 right of the tab
+	    2.13.23               render (228,301) - still 52 right of it
+
+	The game's scripts/images.lua places them like this:
+
+	    local mech_loc = 55 + (ScreenSizeY()-55)/2 - (370)/2 - 25
+	    local mech_loc_x = math.min(12 + (ScreenSizeX() - 1024),45)
+	    if GetDefaultScale() > 2 then
+	        mech_loc_x = mech_loc_x + Default_UI_Box.x
+	    end
+	    local tab = 130
+	    Location["upgrade_tab1"] = Point(mech_loc_x+1,mech_loc+1)
+	    Location["upgrade_tab2"] = Point(mech_loc_x+1,mech_loc+tab+1)
+	    Location["upgrade_tab3"] = Point(mech_loc_x+1,mech_loc+tab*2+1)
+	    Buttons["upgrade_tab1"] = Button(Rect2D(Location["upgrade_tab1"],
+	        Point(tab,tab)),"",12)
+
+	So each tab is 130 by 130, its y follows the screen centre, and its x
+	is pinned at 45 for any window 1057 pixels wide or more - it does not
+	follow the centre at all. At 1280 x 721 the tab covers x 46 to 176,
+	which is why a click at x 100 worked there for two months; at 1536 x
+	865 it covers the same x 46 to 176, and 228 is outside it.
+
+	    his 27 Oct log   clicking the portrait at render (100,229) ...
+	                     the mech screen is open
+	    his 14:21 log    clicking the portrait at render (228,301) ...
+	                     the click did not open it
+
+	This returns the middle of the tab, computed the game's way, so it is
+	right at any window size. Default_UI_Box only enters above scale 2,
+	and is rebuilt here from the base sizes the same file uses.
+--]]
+local function tabPoint(n)
+	--[[ The game's own rect first. Buttons["upgrade_tab1"] is computed by
+	     images.lua at the real window size and the tabs do not move
+	     afterwards, which is why the mech screen already trusts it for
+	     the same three tabs (mechscreen.lua, the a/s/d keys). Where it
+	     answers, nothing below this is needed. --]]
+	if ITBUiButtons ~= nil and ITBUiButtons.liveByKey ~= nil then
+		local ok, e = pcall(ITBUiButtons.liveByKey, "upgrade_tab" .. tostring(n or 1))
+		if ok and type(e) == "table" and e.cx ~= nil then
+			return e.cx, e.cy
+		end
+	end
+
+	local x = math.min(12 + (ScreenSizeX() - 1024), 45)
+
+	local ok, scale = pcall(function() return GetDefaultScale() end)
+	if ok and type(scale) == "number" and scale > 2 then
+		local baseX = (scale == 3) and 1800 or 2300
+		x = x + math.max(0, ScreenSizeX() - baseX) / 2
+	end
+
+	local loc = 55 + (ScreenSizeY() - 55) / 2 - 370 / 2 - 25
+	--[[ The middle of a 130 by 130 tab, not its corner. --]]
+	return x + 1 + 65, loc + 1 + 130 * ((n or 1) - 1) + 65
+end
+ITBIslandMap.tabPointForTest = tabPoint
+
 local function aimAt(it, dx, dy)
+	--[[ A mech tab knows where it is without a measurement. --]]
+	if it ~= nil and it.tab ~= nil then
+		local tx, ty = tabPoint(it.tab)
+		local sdx, sdy = ITBSpeech.shotSize(dx or 0, dy or 0)
+		return tx + sdx, ty + sdy, false
+	end
+
 	--[[ A step, not a place: through shotSize. Through shotPoint it was
 	     shotPoint(0,0) added to every target, which at 1536 x 865 is 128
 	     right and 72 down - the reason the mech portraits stopped
