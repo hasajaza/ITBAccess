@@ -1,4 +1,4 @@
--- ITB Speech 2.13.22
+-- ITB Speech 2.13.23
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.22",
+	version = "2.13.23",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -325,6 +325,33 @@ function ITBSpeech.shotPoint(sx, sy)
 	       ScreenSizeY() / 2 + (sy - 540) / MEASURED_PER_RENDER
 end
 
+--[[
+	A WIDTH, A HEIGHT OR A STEP - NOT A PLACE.
+
+	2.13.22 and the same day's fix for it. shotPoint used to be
+	proportional, so a measured 240 wide became 240 x render/1920 and a
+	step of (0,40) became a step: passing a size or a delta through a
+	POINT conversion happened to work. It does not work through a
+	centred one, where (0,0) is the far top left of the screen and not
+	the origin of anything.
+
+	His 13:51 log of 5 Dec shows what that did to the island map, whose
+	aimAt added shotPoint(0,0) to every target as a zero offset:
+
+	    13:51:49  Mech 1 - clicking the portrait at render (356,374)
+	    13:51:51  Mech 1 - the click did not open it
+	    13:51:52  Mech 1 - after the key the mech screen is still not open
+
+	Render (356,374) is 128 right and 72 down from where that portrait
+	is, which is exactly shotPoint(0,0) at 1536 x 865.
+
+	So sizes and steps are scaled and nothing else. A place goes through
+	shotPoint, a measurement of distance goes through this.
+--]]
+function ITBSpeech.shotSize(sw, sh)
+	return (sw or 0) / MEASURED_PER_RENDER, (sh or 0) / MEASURED_PER_RENDER
+end
+
 --[[ The way back, for code that has a render point from the game and
      needs to hand it to something that speaks in measurements - the
      board's colour reads. Exactly the inverse of shotPoint, so that a
@@ -558,7 +585,7 @@ local function readBoxNumber(box, what, onDone, patterns)
 	if ITBSpeech.readRegionAsk == nil then pcall(onDone, nil) return end
 
 	local fixedX, fixedY = ITBSpeech.shotPoint(box.sx, box.sy)
-	local fixedW, fixedH = ITBSpeech.shotPoint(box.sw, box.sh)
+	local fixedW, fixedH = ITBSpeech.shotSize(box.sw, box.sh)
 
 	local function readFixed()
 		ITBSpeech.readRegionAsk(fixedX, fixedY, fixedW, fixedH, true, function(got)
@@ -1349,7 +1376,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.22: initialization successful")
+	LOG("ITB Speech 2.13.23: initialization successful")
 end
 
 --[[
@@ -2713,7 +2740,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.22)")
+	LOG("ITB Speech: loading successful (2.13.23)")
 end
 
 return speechMod

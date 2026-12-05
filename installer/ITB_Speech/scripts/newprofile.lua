@@ -79,7 +79,7 @@ local function readTips()
 	if ITBSpeech.readBox == nil then return end
 
 	local x, y = ITBSpeech.shotPoint(TIPS_BOX.sx, TIPS_BOX.sy)
-	local w, h = ITBSpeech.shotPoint(TIPS_BOX.sw, TIPS_BOX.sh)
+	local w, h = ITBSpeech.shotSize(TIPS_BOX.sw, TIPS_BOX.sh)
 	-- Filled means ticked; the two states measure 100% and 0%, so the
 	-- halfway mark is a safe line to draw.
 	ITBSpeech.readBox(x, y, w, h, 50, "tips on", "tips off")

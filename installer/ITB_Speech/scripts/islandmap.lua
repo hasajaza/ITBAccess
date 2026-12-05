@@ -595,7 +595,7 @@ local function readPictureNumber(name)
 	if box == nil or ITBSpeech.readRegion == nil then return false end
 
 	local x, y = ITBSpeech.shotPoint(box.sx, box.sy)
-	local w, h = ITBSpeech.shotPoint(box.sw, box.sh)
+	local w, h = ITBSpeech.shotSize(box.sw, box.sh)
 	ITBSpeech.readRegion(x, y, w, h, box.digits)
 	return true
 end
@@ -2641,7 +2641,11 @@ ITBIslandMap.mechArtRects = mechArtRects
 	offsets below mean the same thing however the map is drawn.
 --]]
 local function aimAt(it, dx, dy)
-	local sdx, sdy = ITBSpeech.shotPoint(dx or 0, dy or 0)
+	--[[ A step, not a place: through shotSize. Through shotPoint it was
+	     shotPoint(0,0) added to every target, which at 1536 x 865 is 128
+	     right and 72 down - the reason the mech portraits stopped
+	     answering in his 13:51 log of 5 Dec. --]]
+	local sdx, sdy = ITBSpeech.shotSize(dx or 0, dy or 0)
 
 	-- The measured table, for everything. What the scanner reports for a
 	-- region is in the island's own space, not the screen's, and the
@@ -5033,6 +5037,31 @@ function ITBIslandMap.install()
 			if active and ITBDialog and ITBDialog.isOpen() then active = false end
 			if active and ITBScreenText and ITBScreenText.visible("Escape_Title") then active = false end
 			if active and ITBMechScreen and ITBMechScreen.active then active = false end
+			--[[
+				2.13.23: AND THE RESULTS SCREEN, WHICH WAS THE ONE PANEL
+				NOT IN THIS LIST.
+
+				    "there was a window saying the training is over and I
+				     needed to press on continue, but the mod didn't see
+				     the window and it was reading the regions and I used
+				     jaws ocr to press continue"
+
+				Both modules were awake at once. His 13:50 log:
+
+				    13:50:45  region dump (as the map opened)
+				    13:50:47  MissionEnd: results screen seen -
+				              Victory_Title false, Button_Victory_Done true
+				    13:50:49  focus 1 of 17, Restoration Center ...
+
+				The map is drawn behind that panel, so the artwork test
+				said the map was open and the arrows moved regions while
+				the only thing he could actually press was Continue. The
+				panel in front owns the screen, exactly as it does for
+				the CEO, a dialog, the menu and the mech screen.
+			--]]
+			if active and ITBMissionEnd and ITBMissionEnd.active then
+				active = false
+			end
 
 			-- A panel covering the map owns the keys: the reward screen
 			-- was unreachable because this kept moving between regions.
@@ -5112,7 +5141,8 @@ function ITBIslandMap.install()
 				elseif ITBCeo and ITBCeo.active then blocker = "the CEO screen"
 				elseif ITBDialog and ITBDialog.isOpen() then blocker = "a dialog"
 				elseif ITBScreenText and ITBScreenText.visible("Escape_Title") then blocker = "the menu"
-				elseif ITBMechScreen and ITBMechScreen.active then blocker = "the mech screen" end
+				elseif ITBMechScreen and ITBMechScreen.active then blocker = "the mech screen"
+				elseif ITBMissionEnd and ITBMissionEnd.active then blocker = "the results screen" end
 				LOGF("ITB IslandMap: stopped listening, %s has the keys", blocker)
 			end
 
