@@ -592,7 +592,7 @@ local PICTURE_NUMBERS = {
 
 local function readPictureNumber(name)
 	local box = PICTURE_NUMBERS[name]
-	if box == nil or ITBSpeech.readRegion == nil then return false end
+	if box == nil then return false end
 
 	--[[
 		2.13.25: barPoint, because the bar is pinned to the top.
@@ -606,6 +606,42 @@ local function readPictureNumber(name)
 		it does not move down when the window grows. 81 is 8 plus
 		(865-721)/2 - the centred conversion's own error.
 	--]]
+	--[[
+		2.13.26: THE ANCHORED READER FOR THE TWO THAT HAVE ONE.
+
+		init.lua has had an icon-anchored route since 1.84.0 and this
+		screen never used it. readBoxNumber finds the star or the core
+		the figure sits beside - a measurement of the thing itself,
+		taken from the game's own drawn surface - reads from there, and
+		only falls back to the measured box if the icon is not up. The
+		mech screen has been reading its cores that way all along, which
+		is why its reading worked at 125 per cent in the same session
+		where this screen's came back blank.
+
+		It also means the mod says the figure in a sentence rather than
+		the companion reading a bare number aloud, which is what
+		readRegionAsk was built for.
+	--]]
+	local reader = (name == "Reputation" and ITBSpeech.readReputation)
+		or (name == "Cores" and ITBSpeech.readCores)
+		or nil
+	if reader ~= nil then
+		local ok = pcall(reader, function(n)
+			if n == nil then
+				LOGF("ITB IslandMap: %s could not be read from the top bar",
+					name)
+				return
+			end
+			if name == "Reputation" then
+				ITBSpeech.sayf("%d reputation", n)
+			else
+				ITBSpeech.sayf("%d reactor core%s", n, (n == 1) and "" or "s")
+			end
+		end)
+		if ok then return true end
+	end
+
+	if ITBSpeech.readRegion == nil then return false end
 	local x, y = ITBSpeech.barPoint(box.sx, box.sy)
 	local w, h = ITBSpeech.shotSize(box.sw, box.sh)
 	ITBSpeech.readRegion(x, y, w, h, box.digits)
@@ -669,6 +705,45 @@ local function amountFor(name)
 	elseif name == "Power grid" then
 		local ok, v = pcall(function() return Game:GetPower():GetValue() end)
 		if ok and type(v) == "number" then return v .. " power" end
+
+	elseif name == "Grid defense" then
+		--[[
+			2.13.26: THE GAME KNOWS THIS ONE AFTER ALL.
+
+			    "15% on grid diffence is not read"
+
+			It was read by pointing the cursor at the bar and waiting
+			for the game to draw a tooltip, which is why it said
+			nothing the moment the bar was not where the mod thought.
+			There is no getter for it in the game's own Lua - Game
+			offers GetSquad, GetCorp, GetSector and GetPower and that
+			is all - but the Mod Loader's memedit extension adds one:
+
+			    GameClass.GetResist = function(self)
+			        return memedit:require().game.getResist()
+			    end
+
+			(modLoaderExtensions/mods/memedit/functions/game.lua)
+
+			Grid defence IS the resist percentage. So the figure comes
+			from the game's own memory when memedit has calibrated, and
+			the tooltip stays as the fallback for when it has not -
+			memedit:require() raises on an uncalibrated load, which is
+			what the pcall is for.
+		--]]
+		--[[ A percentage, so 0 to 100 and nothing else. memedit reads an
+		     address, and an address read on a screen the scan was never
+		     calibrated against can hold anything; a figure outside the
+		     range is not grid defence and the tooltip is asked instead.
+		     Saying a wrong number confidently is worse than saying none. --]]
+		local ok, v = pcall(function() return Game:GetResist() end)
+		if ok and type(v) == "number" and v >= 0 and v <= 100 then
+			LOGF("ITB IslandMap: grid defence is %d per cent, from the "
+				.. "game's own GetResist", v)
+			return string.format("%d per cent grid defence", v)
+		end
+		LOGF("ITB IslandMap: GetResist did not answer (%s), so grid "
+			.. "defence is read from the tooltip", tostring(v))
 	end
 
 	return nil

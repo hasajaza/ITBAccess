@@ -467,6 +467,46 @@ local function focusItem()
 		if p then words = words .. " " .. p end
 	end
 
+	--[[
+		2.13.26: grid defence from the game rather than from a tooltip.
+
+		Grid defence is the resist percentage, and the Mod Loader's
+		memedit extension adds Game:GetResist() for it
+		(modLoaderExtensions/mods/memedit/functions/game.lua). It raises
+		when memedit has not calibrated, hence the pcall, and the
+		tooltip the hover raises is still the fallback.
+	--]]
+	if it.kind == "info" and it.name == "Grid defense" then
+		--[[ A percentage, so 0 to 100 and nothing else. memedit reads an
+		     address, and an address read on a screen the scan was never
+		     calibrated against can hold anything; a figure outside the
+		     range is not grid defence and the tooltip is asked instead.
+		     Saying a wrong number confidently is worse than saying none. --]]
+		local ok, v = pcall(function() return Game:GetResist() end)
+		if ok and type(v) == "number" and v >= 0 and v <= 100 then
+			words = string.format("%d per cent grid defence", v)
+			LOGF("ITB WorldMap: grid defence is %d per cent, from the "
+				.. "game's own GetResist", v)
+		end
+	end
+
+	--[[ The two figures the top bar draws as pictures. The anchored
+	     reader finds the icon each one sits beside and reads from there;
+	     see the note in islandmap.lua. --]]
+	if it.kind == "info" and it.name == "Reputation"
+		and ITBSpeech.readReputation then
+		pcall(ITBSpeech.readReputation, function(n)
+			if n ~= nil then ITBSpeech.sayf("%d reputation", n) end
+		end)
+	elseif it.kind == "info" and it.name == "Cores"
+		and ITBSpeech.readCores then
+		pcall(ITBSpeech.readCores, function(n)
+			if n ~= nil then
+				ITBSpeech.sayf("%d reactor core%s", n, (n == 1) and "" or "s")
+			end
+		end)
+	end
+
 	if it.kind == "island" then
 		local parts = { words }
 		if it.detail  then parts[#parts + 1] = it.detail  end
