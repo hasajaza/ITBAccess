@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.13.21. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.13.22. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -20,17 +20,28 @@ by anyone else.
 Where that matters most is screen geometry. A handful of things the game
 draws as pictures rather than text, such as the deploy button, the coin
 total, the Close buttons and the squad and pilot grids, can only be reached
-by position. Those positions were measured on a 1920 by 1080 screen and are
-scaled to whatever size your game is actually running at. The scaling is
-confirmed at 1280 by 720 as well, but nothing has been tested at a
-different aspect ratio such as ultrawide or 16 by 10, nothing has been
-tested windowed, and nothing has been tested with a different interface
-scale. If something on a screen will not activate, that is the first thing
-to suspect, and the fix is usually a few numbers.
+by position, and those positions were measured on one screen.
+
+2.13.22 fixed the biggest consequence of that. The game lays its interface
+out at fixed pixel distances from the centre of its window, which is what
+its own scripts/images.lua does in all 55 places it reads the screen size,
+and the mod used to treat those distances as fractions of the window
+instead. The two agree only when the game renders at the size the
+measurements were taken at. They do not agree when Windows display scaling
+differs: at 150 per cent on a 1920 by 1080 screen the game renders 1280
+by 721,
+at 125 per cent it renders 1536 by 865, and every button near an edge was
+missed by tens of pixels. If you tried this mod before 2.13.22 and nothing
+would activate, that is why, and your scaling is probably not 150 per cent.
+
+What is still untested: aspect ratios other than 16 by 9, such as ultrawide
+or 16 by 10; a window rather than fullscreen; and screens whose render
+height is 1032 pixels or more, where both this mod and the Mod Loader know
+the hangar shifts but neither has ever been able to measure by how much.
 
 So please try it, and please report what does not work. A bug report with
-your resolution in it is worth more than any amount of further testing
-here.
+your resolution AND your Windows display scaling in it is worth more than
+any amount of further testing here.
 
 
 ## What you need
@@ -92,7 +103,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.13.21 will load and then stay completely silent.
+   ITB_Speech-2.13.22 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See

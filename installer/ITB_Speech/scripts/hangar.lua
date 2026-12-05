@@ -556,16 +556,45 @@ local function pointFor(key)
 		end
 	end
 
+	--[[
+		2.13.22: ONE RULE, AND THE LOADER'S OWN NUMBER FOR THE TALL CASE.
+
+		This used to divide the offsets by the render height over 1080,
+		which is a fraction of the screen, and the game does not lay its
+		interface out in fractions - see the note on ITBSpeech.shotPoint,
+		and his 5 Dec log where Start missed by 56 pixels at 125 per cent
+		Windows scaling. Offsets now go through shotPoint like every
+		other screen's.
+
+		The screens 1032 pixels tall and over are a second regime, and
+		the only thing known about it is in the Mod Loader's own source:
+
+		    if ScreenSizeY() < 1032 then
+		        origin.x = origin.x - 460
+		        origin.y = origin.y - 335
+		    else
+		        origin.x = origin.x - 385
+		        origin.y = origin.y - 285
+		    end
+		    (modui/hangar.lua 57-63)
+
+		The hangar's origin is the screen centre plus a constant in both,
+		and above the threshold that constant is 75 to the right and 50
+		down. So the stops move with it. Its author adds "I can't test
+		resolutions greater than 1920x1080, and it's difficult to
+		extrapolate from one data point", and neither can I: nobody has
+		played this mod at a render that tall. What was here before was
+		not a better guess, it was the offsets used raw, which assumed a
+		measured pixel and a render pixel are the same thing - true of no
+		screen the mod has ever run on.
+	--]]
 	local o = OFFSETS[key]
-	local cx, cy = ScreenSizeX() / 2, ScreenSizeY() / 2
-
+	local x, y = ITBSpeech.shotPoint(960 + o[1], 540 + o[2])
 	if ScreenSizeY() >= 1032 then
-		return { x = math.floor(cx + o[1] + 0.5), y = math.floor(cy + o[2] + 0.5), measured = true }
+		x, y = x + 75, y + 50
 	end
-
-	-- Scaled from the 1920 x 1080 measurement (confirmed at 1280 x 720).
-	local s = ScreenSizeY() / 1080
-	return { x = math.floor(cx + o[1] * s + 0.5), y = math.floor(cy + o[2] * s + 0.5), measured = false }
+	return { x = math.floor(x + 0.5), y = math.floor(y + 0.5),
+		measured = false }
 end
 
 --[[ So the suite can walk the real stop list and the real points.

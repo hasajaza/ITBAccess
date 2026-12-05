@@ -1,4 +1,4 @@
--- ITB Speech 2.13.21
+-- ITB Speech 2.13.22
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.21",
+	version = "2.13.22",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -264,24 +264,74 @@ function ITBSpeech.clickHold(x, y, ms)
 end
 
 --[[
-	Screen positions measured on a 1920 x 1080 screenshot, as fractions of
-	the screen. Confirmed in the 0.15.0 log: the game renders at about
-	1280 x 720 and Windows scales it to 1920 x 1080, so render is close to
-	screenshot x 2/3, and the hangar's Change Squad click computed this way
-	opened the window.
+	Screen positions measured on a 1920 x 1080 screenshot, placed on the
+	screen the game is actually drawing.
 
-	1.86.0, correcting 1.84.0, which concluded from a logged "234" that the
-	game renders 1278 wide. It does not. The companion's own log states
-	render(1280x721) on every single line, and 234 was simply this game's
-	Lua truncating %d on 234.666 while the payload carried the rounded 235.
-	A wrong deduction from a log the mod itself had mis-written - which is
-	why readRegion now logs exactly what it sends.
+	2.13.22: FIXED PIXELS FROM THE CENTRE, NOT A FRACTION OF THE SCREEN.
 
-	Nothing assumes a number either way: every position goes through this
-	function, which asks the game.
+	This divided by 1920 and 1080 and multiplied by the render size, which
+	is to say it assumed the game's interface is laid out as fractions of
+	the window. It is not, and that assumption is why the mod missed every
+	button for the players on audiogames who have Windows display scaling
+	at 125 per cent rather than his 150.
+
+	Why it looked right for two months: the measurements were taken on his
+	screen, where Windows scaling is 150 per cent, so the game renders
+	1280 x 721 and Windows stretches that to 1920 x 1081. A fraction of
+	1080 and two thirds of a measured pixel come to the same number when
+	the render happens to be 720 tall. They stop agreeing the moment it
+	is not. At 125 per cent the game renders 1536 x 865, and his own log
+	of 5 Dec has the Start button missing by 56 pixels:
+
+	    13:10:49  hangar entered
+	    13:10:51  pressing Start with 3 mech(es): Combat Mech, ...
+	    13:10:51  click requested at render (1205,81) of 1536x865
+	    13:10:52  start click ... had NO visible effect
+
+	What the game really does, from its own layout code. Every one of the
+	55 places scripts/images.lua reads the screen size is of the form
+	ScreenSize/2 plus or minus a constant, and there is not one
+	proportional term in the whole 1364-line file:
+
+	    local diff = (ScreenSizeY() - 720)/2
+	    Buttons["hangar_start"] = Button(Rect2D(
+	        ScreenSizeX()-280-(ScreenSizeX()-1024)/2,
+	        ScreenSizeY()-100 - diff, 225, 65), ...)
+
+	which is the screen centre plus (232, 260) however big the window is.
+	The Mod Loader says the same of the hangar: its getOrigin is the
+	screen centre plus a constant, with no scaling anywhere
+	(modui/hangar.lua 48-66).
+
+	So a measured point is converted by taking its offset from the centre
+	of the 1920 x 1080 screenshot and applying it, in render pixels, to
+	the centre of the real screen. The 2/3 is the one thing that is a
+	property of the screenshots rather than of the game: they were taken
+	at 150 per cent scaling, where one render pixel is one and a half
+	measured pixels. It is a constant on purpose - it describes the
+	measurements, not the machine the mod is running on.
+
+	The exception the game does have is the handful of things anchored to
+	a corner rather than the centre, such as Location["options_menu"] =
+	Point(18,8). A corner-anchored point is measured x 2/3 from that
+	corner, with no centre in it. None of the mod's stops are known to be
+	one; if a log ever shows one missing by the width of half the screen
+	while its neighbours are right, that is what it will be.
 --]]
+local MEASURED_PER_RENDER = 1.5     -- the screenshots are 150 per cent
+
 function ITBSpeech.shotPoint(sx, sy)
-	return sx / 1920 * ScreenSizeX(), sy / 1080 * ScreenSizeY()
+	return ScreenSizeX() / 2 + (sx - 960) / MEASURED_PER_RENDER,
+	       ScreenSizeY() / 2 + (sy - 540) / MEASURED_PER_RENDER
+end
+
+--[[ The way back, for code that has a render point from the game and
+     needs to hand it to something that speaks in measurements - the
+     board's colour reads. Exactly the inverse of shotPoint, so that a
+     round trip changes nothing. --]]
+function ITBSpeech.measuredPoint(rx, ry)
+	return 960 + (rx - ScreenSizeX() / 2) * MEASURED_PER_RENDER,
+	       540 + (ry - ScreenSizeY() / 2) * MEASURED_PER_RENDER
 end
 
 --[[
@@ -1299,7 +1349,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.21: initialization successful")
+	LOG("ITB Speech 2.13.22: initialization successful")
 end
 
 --[[
@@ -2663,7 +2713,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.21)")
+	LOG("ITB Speech: loading successful (2.13.22)")
 end
 
 return speechMod

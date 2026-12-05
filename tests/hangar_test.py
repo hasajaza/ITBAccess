@@ -45,10 +45,56 @@ def check(label, condition, detail=""):
         print("  FAIL %s%s" % (label, (" - " + detail) if detail else ""))
 
 
-def rig(visible_ids):
+# The real conversion, lifted out of init.lua rather than faked.
+#
+# Until 2.13.22 these rigs stubbed shotPoint as the identity, so every
+# position check in this file was really checking the offsets table and
+# not the arithmetic that turns an offset into a click. That is how a
+# conversion which only worked at his own Windows scaling passed sixteen
+# suites for two months. The rigs now run the shipped function.
+CONVERSION = re.compile(
+    r"local MEASURED_PER_RENDER.*?function ITBSpeech\.measuredPoint.*?\nend\n",
+    re.S)
+
+
+def real_shot_point():
+    with open(os.path.join(SCRIPTS, "init.lua"), encoding="utf-8") as h:
+        src = h.read()
+    m = CONVERSION.search(src)
+    if m is None:
+        raise SystemExit("init.lua no longer holds the conversion block")
+    return m.group(0)
+
+
+# Within a pixel or two of a point his logs prove works.
+#
+# 2.13.22 moved every position onto one conversion, and at his own
+# Windows scaling the new arithmetic lands within a pixel of the old -
+# 1004 where the log says 1005, 667 where it says 668. A click needs to
+# be inside a button, not on a particular pixel of it: the Start button
+# is 225 by 65 and Change Squad 412 by 40. Exact equality here would
+# only pin the rounding, and it is the rounding that is allowed to move.
+def near(got, want, tol=2):
+    gx, gy = int(got["x"]), int(got["y"])
+    return abs(gx - want[0]) <= tol and abs(gy - want[1]) <= tol
+
+
+def near_pair(text, want, tol=2):
+    try:
+        gx, gy = [float(v) for v in str(text).split(",")]
+    except ValueError:
+        return False
+    return abs(gx - want[0]) <= tol and abs(gy - want[1]) <= tol
+
+
+def rig(visible_ids, W=1280, H=721):
     runtime = lua51.LuaRuntime(unpack_returned_tuples=True)
     runtime.globals()["PY_VISIBLE"] = runtime.table_from(
         {i: True for i in visible_ids})
+    # The render size: the game's window in its own pixels, which is the
+    # screen divided by the player's Windows scaling.
+    runtime.globals()["PY_W"] = W
+    runtime.globals()["PY_H"] = H
     runtime.execute("""
         logs = {}
         spoken = {}
@@ -61,7 +107,6 @@ def rig(visible_ids):
 
         ITBSpeech = {
             say = function(t) spoken[#spoken + 1] = tostring(t) end,
-            shotPoint = function(x, y) return x, y end,
             hover = function() end,
             click = function(x, y) clicks[#clicks + 1] = x .. "," .. y end,
         }
@@ -89,13 +134,14 @@ def rig(visible_ids):
             ESCAPE = 27 }
 
         -- His screen: 1280 by 721 render.
-        function ScreenSizeX() return 1280 end
-        function ScreenSizeY() return 721 end
+        function ScreenSizeX() return PY_W end
+        function ScreenSizeY() return PY_H end
 
         GAME = nil
         Game = nil
     """)
     with open(os.path.join(SCRIPTS, "hangar.lua"), encoding="utf-8") as h:
+        runtime.execute(real_shot_point())
         runtime.execute(h.read())
     return runtime
 
@@ -170,7 +216,7 @@ check("and sits above it, as it does on screen",
       pt_y is not None and sq_y is not None and pt_y < sq_y,
       "edit y %r, change y %r" % (pt_y, sq_y))
 check("Change Squad is still the point his log confirms works",
-      (sq_x, sq_y) == (900, 668),
+      abs(sq_x - 900) <= 2 and abs(sq_y - 668) <= 2,
       "(%r,%r) - the log says: squad click at render (900,668) WORKED"
       % (sq_x, sq_y))
 check("Edit Squad lands inside the screen",
@@ -211,7 +257,7 @@ runtime.execute("""
 """)
 start_pt = runtime.eval("startAt")
 check("Start is at the top right, where the game draws it",
-      (int(start_pt["x"]), int(start_pt["y"])) == (1005, 67),
+      near(start_pt, (1005, 67)),
       "%r - the declared rect would put it at (985,653), which opened "
       "the Change Squad window twice in his 09:00 log"
       % ((int(start_pt["x"]), int(start_pt["y"])),))
@@ -222,7 +268,7 @@ check("and the rect the game declares cannot move it",
 
 squad_pt = runtime.eval("squadAt")
 check("Change Squad keeps the point his log proves works",
-      (int(squad_pt["x"]), int(squad_pt["y"])) == (900, 668),
+      near(squad_pt, (900, 668)),
       "%r" % ((int(squad_pt["x"]), int(squad_pt["y"])),))
 
 # -- The hangar says what it is holding ---------------------------------
@@ -342,7 +388,7 @@ check("there is a stop for it now", runtime.eval("travel") is not None,
       "it did not exist, which is why there was no way to change it")
 at = runtime.eval("at")
 check("and it is on the picture beside the portrait",
-      (int(at["x"]), int(at["y"])) == (211, 543),
+      near(at, (211, 543)),
       "%r - client (318,813), the middle of that box"
       % ((int(at["x"]), int(at["y"])),))
 
@@ -400,7 +446,8 @@ check("the picture is read before and after the press",
       % (reads,))
 clicks = [str(v) for v in runtime.eval("clicks").values()]
 check("and the click still goes to the button",
-      clicks == ["211,543"], repr(clicks))
+      len(clicks) == 1 and near_pair(clicks[0], (211, 543)),
+      repr(clicks))
 said = " ".join(str(v) for v in runtime.eval("spoken").values())
 check("a picture that changed is reported as a change",
       "starting mech changed" in said.lower(), repr(said))
@@ -561,6 +608,74 @@ check("the wrapper is given back when the hangar closes",
       and str(runtime.eval("plainImage")) == "MechPunch",
       "nothing of the mod should stand between the game and its "
       "artwork during a mission")
+
+# -- the same screen at another Windows scaling -------------------------
+#
+# 2.13.22, and this is the test that was missing.
+#
+#     "in audio games, players said the mod is not working although they
+#      have resolution 1920,1080. I checked the difference with my
+#      version, I found that the difference in scale: I have it at 150%
+#      and they have it at 125%."
+#
+# Same monitor, same 1920 by 1080, different Windows scaling, so the game
+# renders 1536 x 865 instead of 1280 x 721. His 5 Dec log at 125 per
+# cent:
+#
+#     13:10:51  click requested at render (1205,81) of 1536x865
+#     13:10:52  start click ... had NO visible effect
+#
+# The game lays its interface out at fixed pixel offsets from the centre
+# of whatever window it has - every one of the 55 screen-size terms in
+# the game's own scripts/images.lua is ScreenSize/2 plus or minus a
+# constant, with no proportional term anywhere in the file - so a stop
+# must keep its DISTANCE from the centre when the render size changes,
+# not its fraction of the screen.
+SIZES = [(1280, 721), (1536, 865), (1024, 577)]
+KEYS = ["start", "squad", "recustom", "travelMech", "park",
+        "squadAch1", "squadAch2", "squadAch3"]
+
+offsets = {}
+for (W, H) in SIZES:
+    rt = rig([], W, H)
+    rt.execute("""
+        out = {}
+        for _, k in ipairs(PY_KEYS) do
+            local p = ITBHangar.pointForTest(k)
+            out[k] = (p.x - ScreenSizeX() / 2) .. "," ..
+                     (p.y - ScreenSizeY() / 2)
+        end
+    """.replace("PY_KEYS", "{" + ",".join('"%s"' % k for k in KEYS) + "}"))
+    got = rt.eval("out")
+    offsets[(W, H)] = {k: str(got[k]) for k in KEYS}
+
+base = offsets[(1280, 721)]
+same = all(offsets[sz][k] == base[k] for sz in SIZES for k in KEYS)
+check("every stop keeps its distance from the centre at any render size",
+      same,
+      "\n        ".join("%dx%d %s" % (w, h, offsets[(w, h)]["start"])
+                        for (w, h) in SIZES))
+
+rt = rig([], 1536, 865)
+rt.execute("""
+    startAt = ITBHangar.pointForTest("start")
+    squadAt = ITBHangar.pointForTest("squad")
+""")
+start125 = rt.eval("startAt")
+check("so at 125 per cent Start is no longer where 2.13.21 clicked",
+      not near(start125, (1205, 81), 10),
+      "(%d,%d) - that point missed the button in his log"
+      % (int(start125["x"]), int(start125["y"])))
+check("and it is the button's real place, the centre plus (365,-293)",
+      near(start125, (768 + 365, 433 - 293), 3),
+      "(%d,%d) - the same offset that works at 1280 x 721, where the "
+      "log confirms (1005,67)"
+      % (int(start125["x"]), int(start125["y"])))
+
+squad125 = rt.eval("squadAt")
+check("Change Squad likewise",
+      near(squad125, (768 + 260, 433 + 307), 3),
+      "(%d,%d)" % (int(squad125["x"]), int(squad125["y"])))
 
 print()
 if failures:

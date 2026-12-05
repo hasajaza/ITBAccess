@@ -2391,9 +2391,14 @@ local function padColours(pads, onDone)
 				.. "cannot be sampled", label(p))
 			return onDone(nil)
 		end
-		--[[ readColours wants 1920 x 1080; tileToScreen gives render. --]]
-		points[#points + 1] = { sp.x / ScreenSizeX() * 1920,
-		                        sp.y / ScreenSizeY() * 1080 }
+		--[[ readColours wants 1920 x 1080; tileToScreen gives render.
+		     2.13.22: through ITBSpeech.measuredPoint, which is the exact
+		     inverse of the conversion readColours will apply, so the
+		     round trip lands back on the tile at any render size. The
+		     fraction-of-the-screen arithmetic that used to be here only
+		     agreed with it at his own 150 per cent scaling. --]]
+		local mx, my = ITBSpeech.measuredPoint(sp.x, sp.y)
+		points[#points + 1] = { mx, my }
 	end
 
 	ITBSpeech.readColours(points, function(got)

@@ -40,6 +40,27 @@ def check(label, condition, detail=""):
         print("  FAIL %s%s" % (label, (" - " + detail) if detail else ""))
 
 
+# The real conversion, lifted out of init.lua rather than faked.
+#
+# Until 2.13.22 these rigs stubbed shotPoint as the identity, so every
+# position check in this file was really checking the offsets table and
+# not the arithmetic that turns an offset into a click. That is how a
+# conversion which only worked at his own Windows scaling passed sixteen
+# suites for two months. The rigs now run the shipped function.
+CONVERSION = re.compile(
+    r"local MEASURED_PER_RENDER.*?function ITBSpeech\.measuredPoint.*?\nend\n",
+    re.S)
+
+
+def real_shot_point():
+    with open(os.path.join(SCRIPTS, "init.lua"), encoding="utf-8") as h:
+        src = h.read()
+    m = CONVERSION.search(src)
+    if m is None:
+        raise SystemExit("init.lua no longer holds the conversion block")
+    return m.group(0)
+
+
 def rig(open_screen=True):
     runtime = lua51.LuaRuntime(unpack_returned_tuples=True)
     runtime.globals()["PY_OPEN"] = open_screen
@@ -60,7 +81,6 @@ def rig(open_screen=True):
             click = function(x, y) clicks[#clicks + 1] = x .. "," .. y end,
             rightClick = function(x, y) rights[#rights + 1] = x .. "," .. y end,
             hover = function(x, y) hovers[#hovers + 1] = x .. "," .. y end,
-            shotPoint = function(x, y) return x, y end,
         }
         ITBSpeech.sayf = function(f, ...)
             local ok, s = pcall(string.format, f, ...)
@@ -176,6 +196,7 @@ def rig(open_screen=True):
         end
         modApi.squadIndices = {}
     """)
+    runtime.execute(real_shot_point())
     for name in ("customize.lua", "hangar.lua"):
         with open(os.path.join(SCRIPTS, name), encoding="utf-8") as h:
             runtime.execute(h.read())
@@ -328,9 +349,14 @@ check("and they are called achievements",
 
 # The positions were never the problem: the game answered every one of
 # them with a tooltip. Only the name was wrong.
+# 2.13.22 rounds a pixel differently - 1056 where the log says 1057 -
+# so the check is that they are still on those two pictures, not that
+# the rounding is unchanged.
+a1x, a3x = int(runtime.eval("a1.x")), int(runtime.eval("a3.x"))
 check("the positions his log reached are kept",
-      runtime.eval("a1.x") == 908 and runtime.eval("a3.x") == 1057,
-      "log: travMech1 at render (908,244), travMech3 at (1057,244)")
+      abs(a1x - 908) <= 2 and abs(a3x - 1057) <= 2,
+      "(%d and %d) - log: travMech1 at render (908,244), travMech3 at "
+      "(1057,244)" % (a1x, a3x))
 
 # -- 7. the unlock line is not evidence of anything --------------------
 #
@@ -681,11 +707,20 @@ runtime.execute("""
 """)
 park = str(runtime.eval("atRead"))
 back = str(runtime.eval("hovers")[len(runtime.eval("hovers"))])
+# Within a pixel: 180,121 where the old arithmetic gave 179,120.
+def near_pair(text, want, tol=2):
+    try:
+        gx, gy = [float(v) for v in str(text).split(",")]
+    except ValueError:
+        return False
+    return abs(gx - want[0]) <= tol and abs(gy - want[1]) <= tol
+
+
 check("the pointer is out of the grid when the colours are taken",
-      park == "179,120",
+      near_pair(park, (179, 120)),
       "%r - the panel's empty top left, in render pixels" % (park,))
 check("and it goes back to the slot afterwards",
-      back == "292,173",
+      near_pair(back, (292, 173)),
       "%r - slot one, where the arrows had left it" % (back,))
 
 # A press on an empty slot says what it did.
