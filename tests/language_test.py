@@ -63,9 +63,19 @@ def rig(up=True, burst=None, shuffle=False):
     rt.execute("function LOG(s) logged[#logged+1] = s end")
     rt.execute("function LOGF(f, ...) logged[#logged+1] = string.format(f, ...) end")
     rt.execute("""
+        clicked, hovered = {}, {}
+        W, H = 1536, 865
+        function ScreenSizeX() return W end
+        function ScreenSizeY() return H end
         ITBSpeech = {
             say = function(s) said[#said+1] = s end,
             sayf = function(f, ...) said[#said+1] = string.format(f, ...) end,
+            click = function(x, y) clicked[#clicked+1] = { x = x, y = y } end,
+            hover = function(x, y) hovered[#hovered+1] = { x = x, y = y } end,
+            -- the shipped conversion, so the places are the real ones
+            shotPoint = function(sx, sy)
+                return W/2 + (sx - 960)/1.5, H/2 + (sy - 540)/1.5
+            end,
         }
         modApi = { events = { onFrameDrawStart = { subscribe = function() end } },
                    scheduleHook = function(self, ms, fn) hooked = fn end }
@@ -107,8 +117,9 @@ print()
 
 # -- the rows, in the game's order ---------------------------------------
 rt = rig()
+# The last row is Close, which the mod adds; the languages come first.
 rt.execute("list = ITBLanguage.rowsForTest()")
-got = [str(r["text"]) for r in rt.eval("list").values()]
+got = [str(r["text"]) for r in rt.eval("list").values()][:-1]
 check("every language row is found",
       len(got) == len(BURST),
       "%d of %d: %s" % (len(got), len(BURST), ", ".join(got)))
@@ -118,7 +129,7 @@ check("and they come out in the order the game drew them",
 
 rt = rig(shuffle=True)
 rt.execute("list = ITBLanguage.rowsForTest()")
-got = [str(r["text"]) for r in rt.eval("list").values()]
+got = [str(r["text"]) for r in rt.eval("list").values()][:-1]
 check("the order survives whatever order the text table is walked in",
       got == [t for _, t in BURST],
       "pairs() has no order of its own, which is why the rows carry one: "
@@ -139,32 +150,89 @@ check("and the next",
       said(rt)[-1])
 rt.execute("ITBLanguage.move(-1)")
 rt.execute("ITBLanguage.move(-1)")
-check("up from the first wraps to the last",
+check("up from the first wraps round to Close, the last row",
+      "Close" in said(rt)[-1], said(rt)[-1])
+rt.execute("ITBLanguage.move(-1)")
+check("and once more reaches the last language",
       said(rt)[-1].endswith("9 of 9"), said(rt)[-1])
 
-# -- Enter refuses rather than guessing ----------------------------------
+# -- the grid, measured off his screenshot --------------------------------
+#
+# The button borders were found in the shot by colour, not by eye: three
+# columns centred at screen x 660, 960 and 1260 and six rows at y 359, 434,
+# 509, 584, 659, 735, each button 271 by 61, on a 1920x1080 shot of a
+# 1536x865 render. In the mod's measurement space that is columns 600, 960
+# and 1320 and rows 323 + 90 per row.
+print()
+rt = rig()
+rt.execute("list = ITBLanguage.rowsForTest()")
+places = [(str(r["text"]), int(r["sx"]), int(r["sy"]))
+          for r in rt.eval("list").values()]
+WANT = [
+    ("English", 600, 323), ("\u7b80\u4f53\u4e2d\u6587", 600, 413),
+    ("\u7e41\u9ad4\u4e2d\u6587", 600, 503), ("Fran\u00e7ais", 600, 593),
+    ("Deutsch", 600, 683), ("Italiano", 600, 773),
+    ("Polski", 960, 323), ("Portugu\u00eas (Brasil)", 960, 413),
+    ("\u0420\u0443\u0441\u0441\u043a\u0438\u0439", 960, 503),
+]
+for i, (name, wx, wy) in enumerate(WANT):
+    got = places[i]
+    check("%s is placed at (%d,%d)" % (name, wx, wy),
+          got[1] == wx and got[2] == wy,
+          "(%d,%d) - column %d, row %d of the grid"
+          % (got[1], got[2], i // 6 + 1, i % 6 + 1))
+check("the seventh row starts the second column",
+      places[6][1] == 960 and places[6][2] == 323,
+      "six to a column, which is what his screenshot shows: English "
+      "through Italiano down the left, then Polski at the top of the next")
+check("and a Close row is offered after the languages",
+      places[-1][0] == "Close", places[-1][0])
+
+# The shape of the thing, independent of the numbers: no two rows may
+# share a place, or one of them can never be pressed.
+seen, dupes = set(), []
+for p in places:
+    if (p[1], p[2]) in seen:
+        dupes.append(p)
+    seen.add((p[1], p[2]))
+check("no two rows are placed on top of each other",
+      not dupes,
+      "the game's own Button registry puts eleven of them at (668,594), "
+      "which is why those rects were not followed; these clash: %s"
+      % (dupes[:3],))
+
+# -- Enter presses the row ------------------------------------------------
 print()
 rt = rig()
 rt.execute("ITBLanguage.move(1)")
 rt.execute("ITBLanguage.activate()")
-last = said(rt)[-1]
-check("Enter says the row cannot be pressed yet",
-      "cannot be pressed" in last, last)
-check("and names the two things that do work today",
-      "shift F9" in last and "F9 saves a screenshot" in last, last)
-check("while nothing is clicked",
-      "click" not in last.lower().replace("click there", ""),
-      "a position this window never gave up is not one to invent - "
-      "that is how the display-scaling faults were made")
-check("and the log records the refusal with the row's name",
-      any("Enter on English" in str(v) for v in rt.eval("logged").values()),
-      "; ".join(str(v) for v in rt.eval("logged").values()))
+clicked = [(int(c["x"]), int(c["y"])) for c in rt.eval("clicked").values()]
+check("Enter clicks the row it is standing on",
+      len(clicked) == 1, "%d click(s)" % len(clicked))
+# measured (600,323) at 1536x865 -> render (528,432.5-144.67)
+check("at the render point the measurement converts to",
+      clicked and clicked[0] == (528, 288),
+      "%s - English is at render (528,288) on this screen" % (clicked[:1],))
+check("and says which language it is choosing",
+      any("Choosing English" in v for v in said(rt)), said(rt)[-2:])
+check("while the log records the aim and where it came from",
+      any("English clicked at render (528,288)" in str(v)
+          for v in rt.eval("logged").values()),
+      "; ".join(str(v) for v in rt.eval("logged").values())[-160:])
 
-# -- an empty window says so --------------------------------------------
-rt = rig(burst=[])
+# Moving reads the row and points at it, so the game lights it up.
+rt = rig()
 rt.execute("ITBLanguage.move(1)")
-check("a window with no rows does not pretend to have any",
-      said(rt) and "Nothing to move through" in said(rt)[-1], said(rt)[-1:])
+hovered = [(int(c["x"]), int(c["y"])) for c in rt.eval("hovered").values()]
+check("moving points the cursor at the row as well as reading it",
+      hovered and hovered[-1] == (528, 288), "%s" % (hovered[-1:],))
+
+# -- an empty window still offers the way out ---------------------------
+rt = rig(burst=[])
+rt.execute("list = ITBLanguage.rowsForTest()")
+only = [str(r["text"]) for r in rt.eval("list").values()]
+check("a window with no language rows offers Close and nothing else",
+      only == ["Close"], ", ".join(only))
 
 # -- options stands aside -----------------------------------------------
 print()

@@ -17,21 +17,45 @@
 	up, and the arrows went on walking the options list behind a modal
 	nobody could see.
 
-	WHAT THIS CAN AND CANNOT DO. The rows can be READ: screentext records
-	the order the game drew each string, so the list comes out top to
-	bottom from the game itself, in whatever order this build draws it,
-	with no table of languages here to go stale.
+	THE ROWS ARE READ FROM THE GAME. screentext records the order the game
+	drew each string, so the list comes out in the game's own order, with
+	no table of languages here to go stale.
 
-	The rows cannot yet be PRESSED. The game draws this window from C++
-	and declares nothing about it - there is no Language key anywhere in
-	scripts/images.lua, no Button and no Box - so the mod has no position
-	for any row and will not invent one. Enter says so, and says the two
-	things that do work today: the screen-reader cursor with Shift+F9,
-	and F9 to save a screenshot, which is all it takes to measure this
-	window once and for all.
+	THE POSITIONS ARE MEASURED, BECAUSE THE GAME WILL NOT GIVE THEM UP.
+	2.13.28 could not press a row at all. His Shift+F10 probe says why -
+	the game keeps one Button per language and moves it, so the registry
+	reports eleven of the seventeen at the same place:
 
-	That is the honest state of it, and it is a great deal better than
-	silence over a modal window.
+	    English   rect=(668,218) 200x40      Korean    rect=(668,594) 200x40
+	    French    rect=(668,312) 200x40      Swedish   rect=(668,594) 200x40
+	    German    rect=(668,359) 200x40      Thai      rect=(668,594) 200x40
+	    ...                                  Turkish   rect=(668,594) 200x40
+
+	one column at x 668, while the window on screen is three columns wide.
+	Those rects are the pause menu's own language list (Boxes
+	["escape_language_box"] is 350 wide), not this window, and following
+	them would put every click but a few on the same wrong row.
+
+	So this one is measured, from the screenshot he sent, and measured
+	properly: the button borders were found by colour rather than by eye.
+	On his 1920 x 1080 shot at 125 per cent the three columns are centred
+	at x 660, 960 and 1260 and the six rows at y 359, 434, 509, 584, 659
+	and 735, each button 271 by 61. In the mod's own measurement space
+	that is
+
+	    columns   600, 960, 1320        360 apart
+	    rows      323 + 90 per row      six to a column
+	    button    325 by 73             a generous target either way
+
+	and the window is centred: its middle works out to render (767.6,
+	432.5) on a screen whose centre is (768, 432.5). So the ordinary
+	centre anchor carries it to any resolution.
+
+	The order the game draws them in is the order they appear going DOWN
+	each column and then across - English, Chinese, Chinese, French,
+	German, Italian, then Polish at the top of column two - which his
+	screenshot confirms row by row. So the index of a row in the drawn
+	list is all that is needed to place it.
 --]]
 
 ITBLanguage = {
@@ -68,6 +92,25 @@ local IDS = {
 	Language_Arabic = true,
 }
 
+--[[
+	The grid, in the mod's measurement space. See the note above for where
+	every number came from and how it was taken.
+--]]
+local COLUMN_X   = { 600, 960, 1320 }
+local FIRST_ROW_Y = 323
+local ROW_STEP    = 90
+local PER_COLUMN  = 6
+local CLOSE       = { sx = 1330, sy = 876 }
+
+local function placeOf(index)
+	local col = math.floor((index - 1) / PER_COLUMN) + 1
+	local row = ((index - 1) % PER_COLUMN) + 1
+	local x = COLUMN_X[col]
+	if x == nil then return nil end
+	return x, FIRST_ROW_Y + ROW_STEP * (row - 1)
+end
+ITBLanguage.placeForTest = placeOf
+
 local function visible()
 	return ITBScreenText ~= nil and ITBScreenText.visible("Language_Title")
 end
@@ -84,6 +127,11 @@ local function rows()
 		end
 	end
 	table.sort(out, function(a, b) return a.order < b.order end)
+	for i, r in ipairs(out) do
+		r.sx, r.sy = placeOf(i)
+	end
+	out[#out + 1] = { id = "Language_Close", text = "Close",
+	                  order = math.huge, sx = CLOSE.sx, sy = CLOSE.sy }
 	return out
 end
 ITBLanguage.rowsForTest = rows
@@ -96,14 +144,18 @@ local function announce()
 		LOG("ITB Language: the window is up but no language row was drawn")
 		return
 	end
-	LOGF("ITB Language: %d row(s) in the order the game drew them: %s",
-		#list, table.concat((function()
+	LOGF("ITB Language: %d row(s) in the order the game drew them, with "
+		.. "the places they were measured at: %s", #list - 1,
+		table.concat((function()
 			local n = {}
-			for _, r in ipairs(list) do n[#n + 1] = r.text end
+			for i, r in ipairs(list) do
+				n[#n + 1] = string.format("%s (%d,%d)", r.text,
+					r.sx or -1, r.sy or -1)
+			end
 			return n
 		end)(), " | "))
-	ITBSpeech.sayf("Language. %d choices. Up and down read them. "
-		.. "Escape closes this window.", #list)
+	ITBSpeech.sayf("Language. %d choices. Up and down read them, Enter "
+		.. "chooses. Escape closes this window.", #list - 1)
 end
 
 local function focusItem()
@@ -112,7 +164,18 @@ local function focusItem()
 	if L.focus < 1 then L.focus = #list end
 	if L.focus > #list then L.focus = 1 end
 	local r = list[L.focus]
-	ITBSpeech.sayf("%s, %d of %d", r.text, L.focus, #list)
+	if r.id == "Language_Close" then
+		ITBSpeech.say("Close, leave the language window")
+	else
+		ITBSpeech.sayf("%s, %d of %d", r.text, L.focus, #list - 1)
+	end
+
+	--[[ The hover is what makes the game light the row, which is the only
+	     confirmation available that the aim is on it. This window is
+	     centred, so the ordinary conversion carries it. --]]
+	local x, y = ITBSpeech.shotPoint(r.sx, r.sy)
+	if ITBScreenText then ITBScreenText.forceUntil = os.clock() + 1.0 end
+	ITBSpeech.hover(math.floor(x + 0.5), math.floor(y + 0.5))
 end
 
 function ITBLanguage.move(step)
@@ -133,16 +196,52 @@ end
 	the game declares nothing about, which is how the display-scaling
 	faults were made in the first place.
 --]]
+--[[
+	2.13.29: and now it presses the row.
+
+	The game relabels its whole interface the moment a language is
+	chosen, so the check afterwards is whether this window went away
+	rather than whether any particular string appeared.
+--]]
 function ITBLanguage.activate()
 	local list = rows()
-	local name = (list[L.focus] and list[L.focus].text) or "that row"
-	LOGF("ITB Language: Enter on %s - this window has no position the "
-		.. "game will give up, so nothing was clicked", tostring(name))
-	ITBSpeech.sayf("%s cannot be pressed yet. This window is drawn without "
-		.. "telling the mod where its rows are. Put your screen reader's "
-		.. "cursor on the row and press shift F9 to click there. "
-		.. "F9 saves a screenshot, which is what it takes to measure this "
-		.. "window properly.", name)
+	local it = list[L.focus]
+	if it == nil then
+		ITBSpeech.say("Nothing is selected here", false)
+		return
+	end
+
+	local x, y = ITBSpeech.shotPoint(it.sx, it.sy)
+	local point = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+
+	if it.id == "Language_Close" then
+		ITBSpeech.say("Close")
+	else
+		ITBSpeech.sayf("Choosing %s", it.text)
+	end
+	LOGF("ITB Language: %s clicked at render (%d,%d) of %dx%d, from the "
+		.. "measured (%d,%d)", tostring(it.text), point.x, point.y,
+		ScreenSizeX(), ScreenSizeY(), it.sx, it.sy)
+	ITBSpeech.click(point.x, point.y)
+
+	modApi:scheduleHook(1200, function()
+		pcall(function()
+			local still = visible()
+			LOGF("ITB Language: after %s the window is %s",
+				tostring(it.text), still and "still open" or "closed")
+			if still and it.id == "Language_Close" then
+				ITBSpeech.say("The window is still open. Escape closes it.",
+					false)
+			end
+		end)
+	end)
+end
+
+--[[ The probe can ask this screen too: seventeen rows and a Close, all
+     measured, none of them anything the game will name. --]]
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the language window", function() return rows() end,
+		"centre", { active = function() return ITBLanguage.active end })
 end
 
 function ITBLanguage.install()
