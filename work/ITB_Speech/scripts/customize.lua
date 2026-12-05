@@ -233,15 +233,20 @@ local function windowVisible()
 		and ITBScreenText.visible("Customize_Instructions")
 end
 
---[[ The same scaling the hangar uses, which his logs confirm at both
-     1920 by 1080 and 1280 by 721. --]]
+--[[
+	Through the one conversion every other screen uses.
+
+	2.13.22: this had its own copy of the arithmetic - a fraction of the
+	render height below 1032 pixels, the raw offsets above it - and both
+	halves were wrong for anyone whose Windows scaling is not his 150 per
+	cent. The game lays its interface out at fixed pixel offsets from the
+	screen centre (scripts/images.lua, 55 uses of the screen size and not
+	one proportional term), so there is one rule, it lives in shotPoint,
+	and this screen no longer keeps a second opinion.
+--]]
 local function pointFor(dx, dy)
-	local cx, cy = ScreenSizeX() / 2, ScreenSizeY() / 2
-	if ScreenSizeY() >= 1032 then
-		return math.floor(cx + dx + 0.5), math.floor(cy + dy + 0.5)
-	end
-	local s = ScreenSizeY() / 1080
-	return math.floor(cx + dx * s + 0.5), math.floor(cy + dy * s + 0.5)
+	local x, y = ITBSpeech.shotPoint(960 + dx, 540 + dy)
+	return math.floor(x + 0.5), math.floor(y + 0.5)
 end
 
 local function textOf(id)
