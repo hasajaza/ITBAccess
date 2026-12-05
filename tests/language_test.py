@@ -72,7 +72,7 @@ BURST = [
 ]
 
 
-def rig(up=True, burst=None, shuffle=False):
+def rig(up=True, burst=None, shuffle=False, title="Language"):
     rt = lua51.LuaRuntime(unpack_returned_tuples=True)
     rt.execute("said = {}")
     rt.execute("logged = {}")
@@ -121,8 +121,11 @@ def rig(up=True, burst=None, shuffle=False):
         ITBScreenText = {
             prev = prev,
             visible = function(id) return visibleIds[id] == true end,
+            textFor = function(id) return titles[id] end,
         }
+        Settings = { language = 0 }
     """)
+    rt.execute("titles = { Language_Title = %r }" % title)
     rt.execute("visibleIds = { Language_Title = %s, Options_Title = true }"
                % ("true" if up else "false"))
     with open(os.path.join(SCRIPTS, "languagewindow.lua"),
@@ -238,6 +241,57 @@ check("no two rows are placed on top of each other",
       "the game's own Button registry puts eleven of them at (668,594), "
       "which is why those rects were not followed; these clash: %s"
       % (dupes[:3],))
+
+# -- Arabic mirrors the columns -------------------------------------------
+#
+#     16:36:35  ITB Language: English clicked at render (528,288)
+#     16:36:38  new text burst: 설정 | 게임플레이 | 비디오 ...
+#
+# He asked for English, with the game already in Arabic, and got Korean.
+# English is the first row the game draws and 한국어 the thirteenth - not
+# neighbours in any list, but the same row of column one and column three.
+# The other three presses that session were all made from a left-to-right
+# interface and all three landed.
+print()
+ARABIC_TITLE = "\u0627\u0644\u0644\u063a\u0629"      # اللغة
+rt = rig(title=ARABIC_TITLE)
+rt.execute("list = ITBLanguage.rowsForTest()")
+places = [(str(r["text"]), int(r["sx"]), int(r["sy"]))
+          for r in rt.eval("list").values()]
+check("in Arabic the first row is in the rightmost column",
+      places[0][1] == 1320 and places[0][2] == 323,
+      "(%d,%d) - the game fills its columns from the right"
+      % (places[0][1], places[0][2]))
+check("and the seventh is in the middle one, as before",
+      places[6][1] == 960, "%d" % places[6][1])
+check("while the rows do not move",
+      [p[2] for p in places[:6]] == [323, 413, 503, 593, 683, 773],
+      "%s" % [p[2] for p in places[:6]])
+rt.execute("ITBLanguage.announceForTest()")
+check("the log says the columns were mirrored",
+      any("MIRRORED" in str(v) for v in rt.eval("logged").values()),
+      "a silent mirror is worse than none")
+check("and the announcement still counts only the languages",
+      any("17 choices" in v or "9 choices" in v for v in said(rt)),
+      "; ".join(said(rt)[-1:]))
+
+# Korean is not right to left, whatever its script looks like.
+rt = rig(title="\uc5b8\uc5b4")                            # 언어
+rt.execute("list = ITBLanguage.rowsForTest()")
+first = list(rt.eval("list").values())[0]
+check("Korean is not mirrored",
+      int(first["sx"]) == 600,
+      "x %d - his last press, English from a Korean interface, landed"
+      % int(first["sx"]))
+
+for title, want in (("Language", False), (ARABIC_TITLE, True),
+                    ("\uc5b8\uc5b4", False), ("Fran\u00e7ais", False),
+                    ("\u7b80\u4f53\u4e2d\u6587", False)):
+    rt = rig(title=title)
+    rt.execute("m = ITBLanguage.mirroredForTest()")
+    check("%r is %sright to left" % (title, "" if want else "not "),
+          bool(rt.eval("m")) == want,
+          "Arabic is U+0600 to U+06FF, which is 0xD8 to 0xDB in UTF-8")
 
 # -- left and right move a column, because this is a grid -----------------
 print()
