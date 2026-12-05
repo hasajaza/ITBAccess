@@ -278,7 +278,12 @@ function ITBUiButtons.aimPoint(entry)
 
 	local fix = MEASURED[tostring(entry.key or "")]
 	if fix then
-		local x, y = ITBSpeech.shotPoint(fix.sx, fix.sy)
+		--[[ 2.13.25: UNDO MOVE is written as Location["combat_morale_bar"]
+		     + (387,-5), and combat_morale_bar is UI_Box + (65,15), so this
+		     measurement belongs to the combat box and not to the screen's
+		     centre. At 1536 x 865 the centred answer was 25 pixels below
+		     the button's bottom edge. --]]
+		local x, y = ITBSpeech.combatPoint(fix.sx, fix.sy)
 		local cx, cy = math.floor(x + 0.5), math.floor(y + 0.5)
 		LOGF("ITB UiButtons: %s has a bad rectangle, aiming at the measured "
 			.. "point (%d,%d) instead of (%d,%d)",

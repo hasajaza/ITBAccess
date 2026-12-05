@@ -57,8 +57,10 @@ def check(label, condition, detail=""):
 with open(os.path.join(SCRIPTS, "init.lua"), encoding="utf-8") as h:
     src = h.read()
 
+# 2.13.25: the block now runs to combatPoint, the last of the conversions,
+# so the pinned ones are exercised here too and not stubbed.
 block = re.search(
-    r"local MEASURED_PER_RENDER.*?function ITBSpeech\.measuredPoint.*?\nend\n",
+    r"local MEASURED_PER_RENDER.*?function ITBSpeech\.combatPoint.*?\nend\n",
     src, re.S)
 if block is None:
     print("geometry_test: FAIL - init.lua no longer holds the conversion")
@@ -252,6 +254,202 @@ if tab_block is not None:
           and int(rt.eval("gx")) == 111,
           "Buttons['upgrade_tab1'] is computed by images.lua at the real "
           "window size, which the mech screen already trusts")
+
+# -- 2.13.25: pinned, not centred ---------------------------------------
+#
+#     "still many problems: reputations is not read, cores are not read,
+#      15% on grid diffence is not read, on mech screen: health is
+#      reading 3 movement in stead of 3 health, going to the test
+#      pressing j is not going out of the test"
+#
+# Three separate screens, one cause. Some of the game's interface is
+# pinned to an edge of the window rather than centred in it, and at
+# 1280 x 721 - the render every measurement in this mod was taken on -
+# the two answers are the SAME NUMBER:
+#
+#     960 / 1.5 = 640 = 1280 / 2        540 / 1.5 = 360 = 721 / 2
+#
+# which is why a centred conversion served the pinned elements for two
+# months and failed the moment a player ran Windows at anything but 150
+# per cent. This section pins both halves: no movement at his own size,
+# and the right edge followed at every other size.
+
+
+def bar(rt, sx, sy):
+    rt.execute("rx, ry = ITBSpeech.barPoint(%r, %r)" % (sx, sy))
+    return float(rt.eval("rx")), float(rt.eval("ry"))
+
+
+def panel(rt, sx, sy):
+    rt.execute("rx, ry = ITBSpeech.panelPoint(%r, %r)" % (sx, sy))
+    return float(rt.eval("rx")), float(rt.eval("ry"))
+
+
+# The top resource bar. images.lua:967 is Rect2D(0,0,750,50): it starts
+# at the top of the window and is 50 render pixels tall whatever the
+# window is. The mod's own readBoxNumber has agreed for two builds -
+# BAR_BOTTOM is 60 render pixels - and his successful cores reading, on
+# the mech screen at 1536 x 865, was taken at y 8:
+#
+#     OCR: game (501,8) 100x32  ink 9-63, icon ends 28 -> '0'
+#
+# while the island map asked the centred question for the same bar:
+#
+#     OCR: game (363,81) 112x32  ink -1--1 ... '' holds no figure
+#
+# 81 is 8 plus (865-721)/2.
+BAR_BOXES = [
+    ("reputation", 352, 12),
+    ("cores", 560, 12),
+    ("grid defence", 1262, 33),
+]
+for label, sx, sy in BAR_BOXES:
+    a, b = bar(HIS, sx, sy), shot(HIS, sx, sy)
+    check("the %s box does not move at 150 per cent" % label,
+          abs(a[0] - b[0]) < 0.01 and abs(a[1] - b[1]) <= 0.5,
+          "pinned (%.1f,%.1f) against centred (%.1f,%.1f)" % (a + b))
+
+    p = bar(OTHER, sx, sy)
+    check("and stays inside the bar at 125 per cent (%s)" % label,
+          abs(p[1] - a[1]) < 0.01 and 0 <= p[1] < 50,
+          "y %.1f, where the centred conversion gave %.1f and the bar "
+          "ends at 50" % (p[1], shot(OTHER, sx, sy)[1]))
+
+    check("while its x still follows the centre (%s)" % label,
+          abs(p[0] - shot(OTHER, sx, sy)[0]) < 0.01,
+          "the star icon's own drawn rect at that size is x 369, six to "
+          "the right of the reputation box's 363")
+
+# The mech screen. images.lua:1033:
+#
+#     local mech_loc   = 55 + (ScreenSizeY()-55)/2 - (370)/2 - 25
+#     local mech_loc_x = math.min(12 + (ScreenSizeX() - 1024),45)
+#
+# so the panel is centred downwards and pinned sideways at 45 for every
+# window 1057 wide or more. Buttons["upgrade_health"] is Rect2D(health_loc,
+# Point(122,32)) and Buttons["upgrade_move"] the same box 169 to its
+# right, which puts them, at 1536 x 865, at:
+HEALTH = (547, 270, 122, 32)
+MOVE = (716, 270, 122, 32)
+
+
+def inside(rect, pt):
+    return (rect[0] <= pt[0] <= rect[0] + rect[2]
+            and rect[1] <= pt[1] <= rect[1] + rect[3])
+
+
+STAT = {"Health": 947, "Move": 1197}
+hp = panel(OTHER, STAT["Health"], 325)
+mv = panel(OTHER, STAT["Move"], 325)
+check("the Health stat stands on the Health button at 125 per cent",
+      inside(HEALTH, hp),
+      "(%.0f,%.0f) against x %d to %d" % (hp[0], hp[1], HEALTH[0],
+                                          HEALTH[0] + HEALTH[2]))
+check("and not on the Move button beside it",
+      not inside(MOVE, hp),
+      "which is where the centred conversion put it: %.0f is inside %d "
+      "to %d, and the game drew the Move tooltip - 'health is reading 3 "
+      "movement in stead of 3 health'"
+      % (shot(OTHER, STAT["Health"], 325)[0], MOVE[0], MOVE[0] + MOVE[2]))
+check("the Move stat stands on the Move button",
+      inside(MOVE, mv),
+      "(%.0f,%.0f) against x %d to %d" % (mv[0], mv[1], MOVE[0],
+                                          MOVE[0] + MOVE[2]))
+
+for label, sx, sy in (("Health", 947, 325), ("Move", 1197, 325),
+                      ("Weapon 1", 910, 570), ("Install", 697, 690),
+                      ("Test mech", 1180, 874)):
+    a, b = panel(HIS, sx, sy), shot(HIS, sx, sy)
+    check("%s does not move at 150 per cent" % label,
+          abs(a[0] - b[0]) <= 0.5 and abs(a[1] - b[1]) < 0.01,
+          "pinned (%.1f,%.1f) against centred (%.1f,%.1f)" % (a + b))
+
+for (W, H) in ((1280, 721), (1536, 865), (1920, 1081)):
+    rt = at(W, H)
+    rt.execute("s = ITBSpeech.panelShift()")
+    check("the panel does not shift sideways at %d x %d" % (W, H),
+          abs(float(rt.eval("s"))) < 0.01,
+          "mech_loc_x is clamped at 45 for every window 1057 or wider")
+narrow = at(1024, 600)
+narrow.execute("s = ITBSpeech.panelShift()")
+check("and follows the game's own formula on a narrow window",
+      abs(float(narrow.eval("s")) + 33) < 0.01,
+      "math.min(12 + (1024-1024), 45) is 12, which is 33 left of 45")
+
+# DONE TESTING. images.lua:729 hangs the button off the combat UI box,
+# and UI_Box (line 638) is a box of base size for the board scale,
+# centred in what is left over and clamped at zero:
+#
+#     Buttons["done_testing"] = Button(Rect2D(UI_Box.x+70, UI_Box.y+10,
+#                                             250, 40), ...)
+#     local UI_x = math.max(0, ScreenSizeX() - base_x)/2
+#
+# At board scale 2 the base is 1350 x 800.
+
+
+def done_rect(W, H, base_x=1350, base_y=800):
+    ux = max(0, W - base_x) / 2
+    uy = max(0, H - base_y) / 2
+    return (ux + 70, uy + 10, 250, 40)
+
+
+for (W, H) in ((1280, 721), (1536, 865), (1920, 1081)):
+    rect = done_rect(W, H)
+    rt = at(W, H)
+    rt.execute("rx, ry = ITBSpeech.pinnedPoint(254, 56, true, true)")
+    measured = (float(rt.eval("rx")), float(rt.eval("ry")))
+    want = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2)
+    check("DONE TESTING's own middle is reachable at %d x %d" % (W, H),
+          inside(rect, want), "%.0f,%.0f" % want)
+    if (W, H) == (1280, 721):
+        check("and the measurement lands on it at 150 per cent",
+              inside(rect, measured),
+              "(%.0f,%.0f) in a rect at (%.0f,%.0f) %dx%d - UI_Box clamps "
+              "to (0,0) on this render, which is why the measured point "
+              "was ever right" % (measured + rect))
+    else:
+        centred = shot(at(W, H), 254, 56)
+        check("while the centred point misses it at %d x %d" % (W, H),
+              not inside(rect, centred),
+              "(%.0f,%.0f) against a rect at (%.0f,%.0f) %dx%d - nine "
+              "presses in his 14:33 log went to (297,110) and stayed in "
+              "the simulator" % (centred + rect))
+
+
+# The combat furniture, through the box the game hangs it off. UI_Box is
+# read from Boxes["ui_box"], so a player on a larger board scale is
+# followed without a second table of numbers here.
+COMBAT = [
+    ("DONE TESTING", 254, 56, done_rect),
+    # Location["undo_turn"] = Location["combat_morale_bar"] + (387,-5),
+    # and combat_morale_bar is UI_Box + (65,15), so UNDO MOVE is at
+    # UI_Box + (452,10), 140 x 40 (images.lua 968-974).
+    ("UNDO MOVE", 758, 44,
+     lambda W, H: (max(0, W - 1350) / 2 + 452,
+                   max(0, H - 800) / 2 + 10, 140, 40)),
+]
+for label, sx, sy, rect_at in COMBAT:
+    for (W, H) in ((1280, 721), (1536, 865), (1920, 1081)):
+        rect = rect_at(W, H)
+        rt = at(W, H)
+        rt.execute("Boxes = { ui_box = { x = %r, y = %r } }"
+                   % (max(0, W - 1350) / 2, max(0, H - 800) / 2))
+        rt.execute("rx, ry = ITBSpeech.combatPoint(%r, %r)" % (sx, sy))
+        got = (float(rt.eval("rx")), float(rt.eval("ry")))
+        check("%s is reached at %d x %d" % (label, W, H),
+              inside(rect, got),
+              "(%.0f,%.0f) against a rect at (%.0f,%.0f) %dx%d"
+              % (got + rect))
+        if (W, H) == (1280, 721):
+            check("and %s does not move at 150 per cent" % label,
+                  abs(got[0] - shot(rt, sx, sy)[0]) <= 0.5
+                  and abs(got[1] - shot(rt, sx, sy)[1]) <= 0.5,
+                  "UI_Box clamps to (0,0) on this render")
+        else:
+            check("while the centred point misses %s at %d x %d"
+                  % (label, W, H),
+                  not inside(rect, shot(rt, sx, sy)),
+                  "(%.0f,%.0f)" % shot(rt, sx, sy))
 
 print()
 if failures:
