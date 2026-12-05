@@ -98,6 +98,52 @@ local function profileNames()
 		names = onScreen
 		P.lastSeen = onScreen
 
+	--[[
+		2.13.29: AN EMPTY SCREEN IS AN ANSWER TOO, ONCE IT HAS DRAWN.
+
+		    "after deleting profile I clicked on create new profile but
+		     it didn't work, I need to press on profile alpha which
+		     should be deleted to create a new profile"
+
+		His 16:04 log, exactly:
+
+		    16:04:20  Dialog: yes closed the dialog
+		    16:04:21  text burst: None | Profile: None
+		    16:04:32  Create new profile click at render (731,432)
+		              -> window still open, profile
+		    16:04:43  click at render (731,339)
+		              -> window [New_Profile_Title] shown
+
+		Alpha was gone, the window had moved Create New Profile up into
+		the first row, and the mod was still offering three stops for a
+		profile that no longer existed - so Create was clicked one row
+		below itself and the first row, which the mod called "Profile
+		Alpha", was the thing that worked.
+
+		The cause is the memory just above. lastSeen was written so that
+		the instant the window opens, before anything is drawn, the old
+		answer stands rather than a stale folder list. But "nothing
+		drawn" also means "there are no profiles", and the two cases
+		were not told apart, so the last profile could never be deleted
+		from the mod's list.
+
+		They can be told apart. Button_Profile is the window's own
+		Create New Profile caption - his burst has it at 16:03:49, the
+		moment the window opened - so once THAT is on screen the window
+		has drawn its contents, and a name missing from them is a
+		profile that is gone rather than one that has not been painted
+		yet.
+	--]]
+	elseif ITBScreenText ~= nil and ITBScreenText.visible("Button_Profile") then
+		if #names > 0 or (type(P.lastSeen) == "table" and #P.lastSeen > 0) then
+			LOGF("ITB Profiles: the window has drawn and names nobody, so "
+				.. "the %d folder(s) and the %d name(s) last seen are all "
+				.. "gone", #names,
+				(type(P.lastSeen) == "table") and #P.lastSeen or 0)
+		end
+		names = {}
+		P.lastSeen = {}
+
 	elseif type(P.lastSeen) == "table" and #P.lastSeen > 0 then
 		-- Nothing drawn yet: the previous answer beats the folder list.
 		names = P.lastSeen
