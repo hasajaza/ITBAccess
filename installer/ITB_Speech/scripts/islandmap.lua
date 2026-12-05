@@ -52,6 +52,23 @@ ITBIslandMap = {
 	wasActive = false,
 	focus     = 0,
 	logged    = false,
+	--[[
+		2.13.32: which nested region keys have already refused to be
+		read, so one broken key costs one line per session instead of
+		one line every time the island map opens.
+
+		His 17:56-19:02 log carries more than fifty copies of
+
+		    ITB IslandMap: region3.player could not be read:
+		        No such operator defined
+
+		- the same key, the same error, once per region per map
+		opening. RegionData's "player" field is a C++ object, not a
+		Lua table, so pairs() on it will never work; repeating that
+		buries the lines that matter. The first one is still written
+		in full, with a count when it happens again.
+	--]]
+	unreadable = {},
 }
 
 local I = ITBIslandMap
@@ -5001,8 +5018,21 @@ local function logRegions(force)
 						table.concat(inner, " "):sub(1, 700))
 				end)
 				if not okInner then
-					LOGF("ITB IslandMap: region%d.%s could not be read: %s",
-						i, key, tostring(errInner))
+					local seenKey = key .. "|" .. tostring(errInner)
+					local seen = I.unreadable[seenKey]
+					if seen == nil then
+						I.unreadable[seenKey] = 1
+						LOGF("ITB IslandMap: region%d.%s could not be read: "
+							.. "%s (further copies of this one are counted, "
+							.. "not written)", i, key, tostring(errInner))
+					else
+						I.unreadable[seenKey] = seen + 1
+						if (seen + 1) % 50 == 0 then
+							LOGF("ITB IslandMap: %s has now refused to be "
+								.. "read %d times: %s", key, seen + 1,
+								tostring(errInner))
+						end
+					end
 				end
 			end
 
