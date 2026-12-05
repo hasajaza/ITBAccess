@@ -154,8 +154,9 @@ local function announce()
 			end
 			return n
 		end)(), " | "))
-	ITBSpeech.sayf("Language. %d choices. Up and down read them, Enter "
-		.. "chooses. Escape closes this window.", #list - 1)
+	ITBSpeech.sayf("Language. %d choices in three columns. Up and down "
+		.. "read them, left and right move a column, Enter chooses. "
+		.. "Escape closes this window.", #list - 1)
 end
 
 local function focusItem()
@@ -263,15 +264,46 @@ function ITBLanguage.install()
 		game, which closes this window itself - the same rule the Yes/No
 		dialog is held to.
 	--]]
+	--[[
+		2.13.30: ARROW_UP, not UP.
+
+		    "in options, select language I clicked on it, but pressing up
+		     and down is giving me the main menu options new game,
+		     continue..."
+
+		The Mod Loader's keycode table (sdlext/keycode_lookup.lua:183)
+		names these ARROW_UP and ARROW_DOWN and has no UP or DOWN at
+		all. 2.13.28 compared the key against nil, so the hook never
+		took it, the key fell through to the main menu's hook - which is
+		registered after this one - and the main menu read out its own
+		rows over a window it was not even on.
+
+		Every other screen in this mod had it right; this was the one
+		that invented the name. keyname_test now checks all 48 modules
+		against the loader's own table so no name can be invented again.
+
+		Left and right move a whole column, because this window is a
+		three by six grid rather than a list.
+	--]]
 	sdlext.addPreKeyDownHook(function(keycode)
 		if not L.active then return false end
-		if keycode == SDLKeycodes.UP then
-			pcall(ITBLanguage.move, -1)       return true
-		elseif keycode == SDLKeycodes.DOWN then
-			pcall(ITBLanguage.move, 1)        return true
+		if keycode == SDLKeycodes.ARROW_UP then
+			pcall(ITBLanguage.move, -1)                return true
+		elseif keycode == SDLKeycodes.ARROW_DOWN then
+			pcall(ITBLanguage.move, 1)                 return true
+		elseif keycode == SDLKeycodes.ARROW_LEFT then
+			pcall(ITBLanguage.move, -PER_COLUMN)       return true
+		elseif keycode == SDLKeycodes.ARROW_RIGHT then
+			pcall(ITBLanguage.move, PER_COLUMN)        return true
+		elseif keycode == SDLKeycodes.HOME then
+			L.focus = 0
+			pcall(ITBLanguage.move, 1)                 return true
+		elseif keycode == SDLKeycodes.END then
+			L.focus = 0
+			pcall(ITBLanguage.move, -1)                return true
 		elseif keycode == SDLKeycodes.RETURN
 			or keycode == SDLKeycodes.RETURN2 then
-			pcall(ITBLanguage.activate)       return true
+			pcall(ITBLanguage.activate)                return true
 		end
 		return false
 	end)

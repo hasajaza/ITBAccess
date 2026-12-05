@@ -74,8 +74,12 @@ ITBMainMenu.pointForTest = pointFor
 local function blocked()
 	if ITBDialog and ITBDialog.isOpen() then return true end
 	if ITBScreenText == nil then return false end
+	--[[ 2.13.30: Language_Title among them. While that window is up the
+	     game stops drawing Options_Title, so nothing else was holding
+	     this reader back and it walked its own rows underneath it. --]]
 	for _, id in ipairs({ "Options_Title", "Profile_Title", "Stats_Header",
-	                      "New_Profile_Title", "Delete_Confirm_Title" }) do
+	                      "New_Profile_Title", "Delete_Confirm_Title",
+	                      "Language_Title" }) do
 		if ITBScreenText.visible(id) then return true end
 	end
 	return false
