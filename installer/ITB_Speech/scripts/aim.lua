@@ -51,10 +51,14 @@
 	                reading found the core icon at render (506,14) on a
 	                1536 x 865 screen, which is the centre followed
 	                sideways and the top edge not at all.
-	    bottom        5 entries pinned to the bottom edge, and 5 to the
-	                right. No stop in this mod is on one; they are named
-	                here so that the next log that misses by exactly half
-	                a screen has somewhere to look.
+	    bottom        the main menu's lower stack - Mod Content, Profile,
+	                Achievements, Statistics - which the loader's own
+	                source pins to the bottom edge while the five rows
+	                above it stay centred. 2.13.28, from his log of
+	                pressing Profile and getting Mod Content.
+	    right         5 entries pinned to the right edge. No stop in this
+	                mod is on one; named here so that the next log that
+	                misses by exactly half a screen has somewhere to look.
 
 	At 1280 x 721 every one of these families gives the SAME number,
 	because 960/1.5 = 640 = 1280/2 and 540/1.5 = 360 = 721/2. That is the
@@ -84,6 +88,7 @@ function A.convert(sx, sy, family)
 	if family == "bar" then return ITBSpeech.barPoint(sx, sy) end
 	if family == "panel" then return ITBSpeech.panelPoint(sx, sy) end
 	if family == "combat" then return ITBSpeech.combatPoint(sx, sy) end
+	if family == "bottom" then return ITBSpeech.bottomPoint(sx, sy) end
 	return ITBSpeech.shotPoint(sx, sy)
 end
 
@@ -269,47 +274,82 @@ end
 	within a pixel can be moved to the game's entry with confidence, and
 	a stop with no source at all is named as such rather than assumed.
 --]]
-function A.probe(list, family, label)
+function A.probe(list, family, label, aim)
 	if type(list) ~= "table" then return end
 	LOGF("ITB Aim: ---- %s, %d stop(s) at render %dx%d ----",
 		tostring(label or "a screen"), #list, ScreenSizeX(), ScreenSizeY())
 
-	local guessing, placed = 0, 0
+	local guessing, placed, nowhere = 0, 0, 0
 	for _, it in ipairs(list) do
 		if type(it) == "table" then
-			local mx, my = A.convert(it.sx or 0, it.sy or 0,
-				it.family or family)
-			local sources = {}
-			local function add(x, y, why)
-				if x == nil then return end
-				sources[#sources + 1] = string.format(
-					"%s -> (%d,%d), %d px from the measurement",
-					why, math.floor(x + 0.5), math.floor(y + 0.5),
-					math.floor(math.sqrt((x - mx) ^ 2 + (y - my) ^ 2) + 0.5))
-			end
-			add(fromButton(it.btnKey))
-			add(fromBox(it.boxKey))
-			add(fromLocation(it))
-			add(fromDrawn(it.imgKey))
+			--[[
+				2.13.28: THE NUMBER THE SCREEN WOULD REALLY CLICK.
 
-			if #sources == 0 then
-				guessing = guessing + 1
-				LOGF("ITB Aim:   %-28s measured (%d,%d) -> (%d,%d) through "
-					.. "the %s anchor; NO GAME ENTRY",
-					tostring(it.name or "?"), it.sx or 0, it.sy or 0,
-					math.floor(mx + 0.5), math.floor(my + 0.5),
+				His first probe log named points the mod never uses. The
+				island map's three mech rows were reported through the
+				centre anchor - (228,301) - while that screen aims them
+				at the game's own tab rect, which his own working log puts
+				at (111,316). And every one of the hangar's ten stops was
+				reported as "measured (0,0) -> (128,73)", because the
+				hangar does not keep measurements at all: it keeps a key
+				per stop and asks pointFor. A probe that invents a point
+				is worse than one that says it has none.
+
+				So the screen's own aim is asked first, the measurement is
+				next, and a stop with neither is named as such.
+			--]]
+			local x, y, how = nil, nil, nil
+			if type(aim) == "function" then
+				local ok, ax, ay = pcall(aim, it)
+				if ok and type(ax) == "number" and type(ay) == "number" then
+					x, y, how = ax, ay, "the screen's own aim"
+				end
+			end
+			if x == nil and (it.sx ~= nil or it.sy ~= nil) then
+				x, y = A.convert(it.sx or 0, it.sy or 0, it.family or family)
+				how = string.format("measured (%d,%d) through the %s anchor",
+					it.sx or 0, it.sy or 0,
 					tostring(it.family or family or "centre"))
+			end
+
+			if x == nil then
+				nowhere = nowhere + 1
+				LOGF("ITB Aim:   %-28s has no point of its own; this screen "
+					.. "places or presses it another way",
+					tostring(it.name or it.key or "?"))
 			else
-				placed = placed + 1
-				LOGF("ITB Aim:   %-28s measured (%d,%d) -> (%d,%d); %s",
-					tostring(it.name or "?"), it.sx or 0, it.sy or 0,
-					math.floor(mx + 0.5), math.floor(my + 0.5),
-					table.concat(sources, " | "))
+				local sources = {}
+				local function add(sx, sy, why)
+					if sx == nil then return end
+					sources[#sources + 1] = string.format(
+						"%s -> (%d,%d), %d px away",
+						why, math.floor(sx + 0.5), math.floor(sy + 0.5),
+						math.floor(math.sqrt((sx - x) ^ 2
+							+ (sy - y) ^ 2) + 0.5))
+				end
+				add(fromButton(it.btnKey))
+				add(fromBox(it.boxKey))
+				add(fromLocation(it))
+				add(fromDrawn(it.imgKey))
+
+				if #sources == 0 then
+					guessing = guessing + 1
+					LOGF("ITB Aim:   %-28s (%d,%d) from %s; NO GAME ENTRY",
+						tostring(it.name or it.key or "?"),
+						math.floor(x + 0.5), math.floor(y + 0.5), how)
+				else
+					placed = placed + 1
+					LOGF("ITB Aim:   %-28s (%d,%d) from %s; %s",
+						tostring(it.name or it.key or "?"),
+						math.floor(x + 0.5), math.floor(y + 0.5), how,
+						table.concat(sources, " | "))
+				end
 			end
 		end
 	end
 	LOGF("ITB Aim: ---- %s: %d stop(s) placed by the game, %d still "
-		.. "measured ----", tostring(label or "a screen"), placed, guessing)
+		.. "measured, %d with no point of their own ----",
+		tostring(label or "a screen"), placed, guessing, nowhere)
 	return placed, guessing
 end
 
@@ -324,25 +364,70 @@ end
 --]]
 A.screens = {}
 
-function A.register(label, provider, family)
+--[[
+	2.13.28: a screen says whether it is up, and how it aims.
+
+	His first probe log reported all eleven registered screens on every
+	press - 1453 lines for six presses - because items() answers whether
+	or not its screen is in front of the player. Worse, the numbers were
+	misleading: the island map's three mech rows were reported through
+	the centre anchor while the screen itself aims them with the game's
+	own tab rect, so the probe named a point the mod would never click.
+
+	    opts.active  a function answering whether this screen is up
+	    opts.aim     the screen's OWN aim function, so the probe reports
+	                 the number that screen would really use
+--]]
+function A.register(label, provider, family, opts)
 	if type(provider) ~= "function" then return end
-	A.screens[#A.screens + 1] =
-		{ label = label, provider = provider, family = family or "centre" }
+	opts = opts or {}
+	A.screens[#A.screens + 1] = {
+		label = label, provider = provider, family = family or "centre",
+		active = opts.active, aim = opts.aim,
+	}
 end
 
 --[[ Every registered screen whose list answers right now. A screen that
      is not in front of the player usually returns an empty list, so the
      report is about what is on screen without having to ask which screen
      that is. --]]
+local function isUp(s)
+	if type(s.active) ~= "function" then return nil end
+	local ok, up = pcall(s.active)
+	if not ok then return nil end
+	return up and true or false
+end
+
+--[[
+	The screens in front of the player, or all of them if none says it is.
+
+	A screen that cannot tell is included rather than left out: a probe
+	that quietly skips the screen he is standing on is worse than one
+	that prints a little too much.
+--]]
 function A.reportAll()
-	LOGF("ITB Aim: ==== what the mod is still guessing, render %dx%d ====",
-		ScreenSizeX(), ScreenSizeY())
-	local placed, guessing, screens = 0, 0, 0
+	local wanted, anyUp = {}, false
 	for _, s in ipairs(A.screens) do
+		if isUp(s) == true then anyUp = true end
+	end
+	for _, s in ipairs(A.screens) do
+		local up = isUp(s)
+		if up == true or up == nil or not anyUp then
+			wanted[#wanted + 1] = s
+		end
+	end
+
+	LOGF("ITB Aim: ==== what the mod is still guessing, render %dx%d, "
+		.. "%s ====", ScreenSizeX(), ScreenSizeY(),
+		anyUp and "the screen(s) now up" or "no screen says it is up, so "
+		.. "every registered one")
+
+	local placed, guessing, screens = 0, 0, 0
+	for _, s in ipairs(wanted) do
 		local ok, list = pcall(s.provider)
 		if ok and type(list) == "table" and #list > 0 then
 			screens = screens + 1
-			local p, g = A.probe(list, s.family, s.label)
+			local p, g = A.probe(list, s.family, s.label, s.aim)
 			placed = placed + (p or 0)
 			guessing = guessing + (g or 0)
 		end

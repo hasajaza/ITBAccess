@@ -24,17 +24,52 @@ ITBMainMenu = {
 
 local M = ITBMainMenu
 
+--[[
+	TWO ANCHORS ON ONE SCREEN.
+
+	2.13.28. The five rows are centred in the window and the four below
+	them are pinned to its bottom edge, which is why pressing Profile on
+	a 1536 x 865 render opened Mod Content: see the note on
+	ITBSpeech.bottomPoint for the loader's own source and his log.
+
+	Each stop names its own family, so the two live side by side.
+--]]
 local ITEMS = {
 	{ name = "Continue, resume your game",  sx = 260, sy = 350 },
 	{ name = "New Game",                    sx = 260, sy = 429 },
 	{ name = "Options",                     sx = 260, sy = 507 },
 	{ name = "Credits",                     sx = 260, sy = 585 },
 	{ name = "Quit",                        sx = 260, sy = 663 },
-	{ name = "Mod content",                 sx = 260, sy = 830 },
-	{ name = "Profile",                     sx = 260, sy = 913 },
-	{ name = "Achievements",                sx = 222, sy = 979 },
-	{ name = "Statistics",                  sx = 190, sy = 1035 },
+	{ name = "Mod content",                 sx = 260, sy = 830, family = "bottom",
+	  loaderButton = true },
+	{ name = "Profile",                     sx = 260, sy = 913, family = "bottom" },
+	{ name = "Achievements",                sx = 222, sy = 979, family = "bottom" },
+	{ name = "Statistics",                  sx = 190, sy = 1035, family = "bottom" },
 }
+
+--[[
+	Where to point for a stop.
+
+	Mod Content is the Mod Loader's own button and the loader says where
+	it is to the pixel - MainMenuButton("short") is 345 by 40 at
+	(0, ScreenSizeY() - 186), so its middle is (172, ScreenSizeY() - 166).
+	That beats any measurement, and it is used in preference to one.
+--]]
+local function pointFor(it)
+	if it.loaderButton then
+		local x = 172
+		local y = ScreenSizeY() - 166
+		return x, y, "the loader's own button rect"
+	end
+	if ITBAim ~= nil and ITBAim.convert then
+		local x, y = ITBAim.convert(it.sx, it.sy, it.family)
+		return x, y, "the measurement through the "
+			.. tostring(it.family or "centre") .. " anchor"
+	end
+	local x, y = ITBSpeech.shotPoint(it.sx, it.sy)
+	return x, y, "the measurement"
+end
+ITBMainMenu.pointForTest = pointFor
 
 local function blocked()
 	if ITBDialog and ITBDialog.isOpen() then return true end
@@ -104,7 +139,7 @@ function ITBMainMenu.move(step)
 	local it = ITEMS[M.focus]
 	ITBSpeech.say(it.name)
 
-	local x, y = ITBSpeech.shotPoint(it.sx, it.sy)
+	local x, y = pointFor(it)
 	if ITBScreenText then ITBScreenText.forceUntil = os.clock() + 1.0 end
 	ITBSpeech.hover(x, y)
 end
@@ -196,13 +231,23 @@ function ITBMainMenu.activate()
 		if ITBModContent.open() then return end
 	end
 
-	local x, y = ITBSpeech.shotPoint(it.sx, it.sy)
+	local x, y, why = pointFor(it)
 	local point = { x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+	LOGF("ITB MainMenu: %s aimed at (%d,%d) of %dx%d, from %s",
+		it.name, point.x, point.y, ScreenSizeX(), ScreenSizeY(),
+		tostring(why))
 
 	ITBSpeech.sayf("Selecting %s", it.name)
 	M.sawDialog = false
 	ITBSpeech.click(point.x, point.y)
 	modApi:scheduleHook(1200, function() pcall(verify, it, point) end)
+end
+
+ITBMainMenu.itemsForTest = function() return ITEMS end
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the main menu", function() return ITEMS end, "centre",
+		{ active = function() return ITBMainMenu.active end,
+		  aim = function(it) return pointFor(it) end })
 end
 
 function ITBMainMenu.install()
