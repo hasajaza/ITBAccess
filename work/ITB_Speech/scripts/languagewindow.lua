@@ -102,9 +102,58 @@ local ROW_STEP    = 90
 local PER_COLUMN  = 6
 local CLOSE       = { sx = 1330, sy = 876 }
 
-local function placeOf(index)
+--[[
+	2.13.31: IN ARABIC THE GRID IS MIRRORED.
+
+	His 16:36 log, with the game already in Arabic:
+
+	    16:36:35  ITB Language: English clicked at render (528,288)
+	    16:36:38  new text burst: 설정 | 게임플레이 | 비디오 ...
+
+	He asked for English and got KOREAN. The two are not neighbours in
+	any list - English is the first row the game draws and 한국어 is the
+	thirteenth - but they ARE the same row of different columns: first
+	row of column one and first row of column three. So in a
+	right-to-left interface the game fills its columns from the right,
+	and the mod clicked the leftmost column expecting the first entry.
+
+	The other three presses in that session all worked, and all three
+	were made while the interface was left to right: French from French,
+	Arabic from French, English from Korean. Only the one made from
+	Arabic missed, and it missed by exactly a mirrored column.
+
+	Arabic is the one right-to-left language the game has, and it is
+	recognised from the text the game is drawing rather than from a
+	language number: the Mod Loader's own Languages table stops at the
+	original ten and answers "English" for Arabic
+	(modapi/localization.lua:4-15), while Settings.language is a raw
+	index whose newer values are not written down anywhere. The window's
+	own title is drawn in the current language - "Language", "언어",
+	"اللغة" - and Arabic letters are U+0600 to U+06FF, which in UTF-8
+	begin with a byte from 0xD8 to 0xDB. That is a property of the
+	script, not of a build.
+--]]
+local function arabicText(s)
+	if type(s) ~= "string" then return false end
+	for i = 1, #s do
+		local b = s:byte(i)
+		if b >= 0xD8 and b <= 0xDB then return true end
+	end
+	return false
+end
+ITBLanguage.arabicTextForTest = arabicText
+
+local function mirrored()
+	if ITBScreenText == nil or ITBScreenText.textFor == nil then return false end
+	local ok, title = pcall(ITBScreenText.textFor, "Language_Title")
+	return ok and arabicText(title)
+end
+ITBLanguage.mirroredForTest = mirrored
+
+local function placeOf(index, rightToLeft)
 	local col = math.floor((index - 1) / PER_COLUMN) + 1
 	local row = ((index - 1) % PER_COLUMN) + 1
+	if rightToLeft then col = #COLUMN_X + 1 - col end
 	local x = COLUMN_X[col]
 	if x == nil then return nil end
 	return x, FIRST_ROW_Y + ROW_STEP * (row - 1)
@@ -127,8 +176,10 @@ local function rows()
 		end
 	end
 	table.sort(out, function(a, b) return a.order < b.order end)
+	local rtl = mirrored()
 	for i, r in ipairs(out) do
-		r.sx, r.sy = placeOf(i)
+		r.sx, r.sy = placeOf(i, rtl)
+		r.rtl = rtl
 	end
 	out[#out + 1] = { id = "Language_Close", text = "Close",
 	                  order = math.huge, sx = CLOSE.sx, sy = CLOSE.sy }
@@ -144,8 +195,10 @@ local function announce()
 		LOG("ITB Language: the window is up but no language row was drawn")
 		return
 	end
-	LOGF("ITB Language: %d row(s) in the order the game drew them, with "
-		.. "the places they were measured at: %s", #list - 1,
+	LOGF("ITB Language: %d row(s) in the order the game drew them, %s, "
+		.. "with the places they were measured at: %s", #list - 1,
+		mirrored() and "the columns MIRRORED because the interface is "
+			.. "right to left" or "left to right",
 		table.concat((function()
 			local n = {}
 			for i, r in ipairs(list) do
@@ -158,6 +211,8 @@ local function announce()
 		.. "read them, left and right move a column, Enter chooses. "
 		.. "Escape closes this window.", #list - 1)
 end
+
+ITBLanguage.announceForTest = announce
 
 local function focusItem()
 	local list = rows()
@@ -225,14 +280,55 @@ function ITBLanguage.activate()
 		ScreenSizeX(), ScreenSizeY(), it.sx, it.sy)
 	ITBSpeech.click(point.x, point.y)
 
-	modApi:scheduleHook(1200, function()
-		pcall(function()
-			local still = visible()
-			LOGF("ITB Language: after %s the window is %s",
-				tostring(it.text), still and "still open" or "closed")
-			if still and it.id == "Language_Close" then
+	--[[
+		2.13.31: THE CHECK WAITS, AND IT CHECKS THE RIGHT THING.
+
+		His 16:36 press reported "the window is still open" 1.2 seconds
+		after the click, and the window closed at 2.5 - choosing a
+		language makes the game reload its whole interface, which takes
+		longer than any button press. So this waits the way the main
+		menu's own check does.
+
+		It also reads Settings.language before and after. That number is
+		a raw index whose newer values are written down nowhere, so the
+		mod cannot say WHICH language it now is - but it can say whether
+		the setting moved at all, which is the difference between a
+		press that did nothing and one that did something.
+	--]]
+	local before = nil
+	pcall(function() before = Settings and Settings.language end)
+
+	local function settled(step)
+		local still = visible()
+		local now = nil
+		pcall(function() now = Settings and Settings.language end)
+		LOGF("ITB Language: after %s the window is %s, the language "
+			.. "setting is %s (was %s)%s", tostring(it.text),
+			still and "still open" or "closed", tostring(now),
+			tostring(before), it.rtl and ", columns mirrored" or "")
+
+		if still and step >= 2 then
+			if it.id == "Language_Close" then
 				ITBSpeech.say("The window is still open. Escape closes it.",
 					false)
+			else
+				ITBSpeech.sayf("%s did not take. Escape closes this window.",
+					tostring(it.text))
+			end
+		elseif not still and it.id ~= "Language_Close"
+			and now ~= nil and before ~= nil and now == before then
+			ITBSpeech.say("The window closed and the language did not "
+				.. "change.", false)
+		end
+		return still
+	end
+
+	modApi:scheduleHook(1200, function()
+		pcall(function()
+			if settled(1) then
+				modApi:scheduleHook(3000, function()
+					pcall(settled, 2)
+				end)
 			end
 		end)
 	end)
