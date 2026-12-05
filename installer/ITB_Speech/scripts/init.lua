@@ -1,4 +1,4 @@
--- ITB Speech 2.13.23
+-- ITB Speech 2.13.24
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.23",
+	version = "2.13.24",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1376,7 +1376,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.23: initialization successful")
+	LOG("ITB Speech 2.13.24: initialization successful")
 end
 
 --[[
@@ -2740,7 +2740,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.23)")
+	LOG("ITB Speech: loading successful (2.13.24)")
 end
 
 return speechMod

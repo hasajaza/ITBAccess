@@ -191,6 +191,68 @@ for (W, H) in ((1280, 721), (1536, 865), (1024, 577), (1920, 1081)):
           "(%.2f,%.2f) - the board's colour reads depend on this"
           % back)
 
+# -- the three mech tabs, which follow no centre -------------------------
+#
+# 2.13.24. The island map's mech portraits are the upgrade screen's tabs,
+# and the game pins their x rather than centring it:
+#
+#     local mech_loc = 55 + (ScreenSizeY()-55)/2 - (370)/2 - 25
+#     local mech_loc_x = math.min(12 + (ScreenSizeX() - 1024),45)
+#     local tab = 130
+#     Buttons["upgrade_tab1"] = Button(Rect2D(Point(mech_loc_x+1,
+#         mech_loc+1), Point(tab,tab)),"",12)
+#
+# So a tab is 130 by 130 at x 46 on every window 1057 wide or more, and
+# its y follows the centre. Two builds in a row aimed at it by the wrong
+# rule: (356,374) in 2.13.22 and (228,301) in 2.13.23, where his 27 Oct
+# log has the tab answering at (100,229) on a 1280 x 721 screen.
+import subprocess
+ISLAND = os.path.join(SCRIPTS, "islandmap.lua")
+with open(ISLAND, encoding="utf-8") as h:
+    island = h.read()
+
+tab_block = re.search(r"local function tabPoint\(n\).*?\nend\n", island, re.S)
+check("the island map works the tabs out rather than measuring them",
+      tab_block is not None
+      and "math.min(12 + (ScreenSizeX() - 1024), 45)" in tab_block.group(0),
+      "the formula has to be the game's own, not a screenshot")
+
+if tab_block is not None:
+    for (W, H, want) in ((1280, 721, (111, 244)), (1536, 865, (111, 316)),
+                         (1920, 1081, (111, 424))):
+        rt = lua51.LuaRuntime(unpack_returned_tuples=True)
+        rt.execute("ITBIslandMap = {}")
+        rt.execute("function ScreenSizeX() return %d end" % W)
+        rt.execute("function ScreenSizeY() return %d end" % H)
+        # as a global, so the next execute can still see it
+        rt.execute(tab_block.group(0).replace("local function tabPoint",
+                                              "function tabPoint", 1))
+        rt.execute("tx, ty = tabPoint(1)")
+        got = (float(rt.eval("tx")), float(rt.eval("ty")))
+        check("the first tab's middle at %d x %d" % (W, H),
+              abs(got[0] - want[0]) <= 1 and abs(got[1] - want[1]) <= 1,
+              "(%.0f,%.0f) against (%d,%d) - the tab covers x 46 to 176 "
+              "at every one of these sizes" % (got + want))
+
+    rt = lua51.LuaRuntime(unpack_returned_tuples=True)
+    rt.execute("ITBIslandMap = {}")
+    rt.execute("function ScreenSizeX() return 1536 end")
+    rt.execute("function ScreenSizeY() return 865 end")
+    rt.execute(tab_block.group(0).replace("local function tabPoint",
+                                          "function tabPoint", 1))
+    rt.execute("""
+        ITBUiButtons = { liveByKey = function(key)
+            asked = key
+            return { cx = 111, cy = 316 }
+        end }
+        gx, gy = tabPoint(1)
+    """)
+    check("and it asks the game for the rect before working anything out",
+          str(rt.eval("asked")) == "upgrade_tab1"
+          and int(rt.eval("gx")) == 111,
+          "Buttons['upgrade_tab1'] is computed by images.lua at the real "
+          "window size, which the mech screen already trusts")
+
 print()
 if failures:
     print("geometry_test: FAIL (%d)" % len(failures))
