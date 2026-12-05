@@ -31,6 +31,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(HERE, "..", "work", "ITB_Speech", "scripts")
 GAME = os.environ.get("ITB_GAMESRC", "/home/claude/gamesrc")
 
+#[[ sdlext/keycode_lookup.lua, read from the game when it is here so the
+#   values cannot drift, and otherwise the SDL constants themselves. ]]
+KEYS = {"ARROW_RIGHT": 0x4000004F, "ARROW_LEFT": 0x40000050,
+        "ARROW_DOWN": 0x40000051, "ARROW_UP": 0x40000052,
+        "HOME": 0x4000004A, "END": 0x4000004D,
+        "RETURN": 13, "RETURN2": 0x40000058, "ESCAPE": 27}
+LOOKUP = os.path.join(os.environ.get("ITB_GAMESRC", "/home/claude/gamesrc"),
+                      "scripts", "mod_loader", "sdlext", "keycode_lookup.lua")
+if os.path.isfile(LOOKUP):
+    with open(LOOKUP, encoding="utf-8", errors="replace") as h:
+        table = h.read()
+    for k in list(KEYS):
+        m = re.search(r"^t\.%s\s*=\s*(0x[0-9A-Fa-f]+|\d+)" % k, table, re.M)
+        if m:
+            KEYS[k] = int(m.group(1), 0)
+
 failures = []
 
 
@@ -80,8 +96,16 @@ def rig(up=True, burst=None, shuffle=False):
         modApi = { events = { onFrameDrawStart = { subscribe = function() end } },
                    scheduleHook = function(self, ms, fn) hooked = fn end }
         sdlext = { addPreKeyDownHook = function(fn) keyhook = fn end }
-        SDLKeycodes = { UP = 1, DOWN = 2, RETURN = 3, RETURN2 = 4 }
     """)
+    #[[
+    #  The REAL key names and the REAL values, from the Mod Loader's own
+    #  table. 2.13.28 stubbed SDLKeycodes = { UP = 1, DOWN = 2 } here and
+    #  so tested the module's invented names against themselves, which is
+    #  how "up and down give me the main menu" got shipped. The harness
+    #  must never define a name the loader does not.
+    #]]
+    rt.execute("SDLKeycodes = { %s }"
+               % ", ".join("%s = %d" % (k, v) for k, v in KEYS.items()))
     rows = list(burst if burst is not None else BURST)
     order = list(range(len(rows)))
     if shuffle:                       # the table is a map; order must not
@@ -141,18 +165,32 @@ check("the window's own title is not mistaken for a choice",
 # -- walking it ----------------------------------------------------------
 print()
 rt = rig()
-rt.execute("ITBLanguage.move(1)")
+rt.execute("ITBLanguage.install()")
+check("the module installs a key hook at all",
+      rt.eval("keyhook") is not None,
+      "without one nothing it does can ever be reached")
+
+
+def press(rt, name):
+    rt.execute("took = keyhook(%d)" % KEYS[name])
+    return bool(rt.eval("took"))
+
+
+check("and it takes the down arrow, by the loader's own name for it",
+      press(rt, "ARROW_DOWN"),
+      "SDLKeycodes.UP and .DOWN do not exist; a hook that does not take "
+      "the key lets it fall through to the main menu's")
 check("down reads the first row and says where it is in the list",
       said(rt) and said(rt)[-1] == "English, 1 of 9", said(rt)[-1:])
-rt.execute("ITBLanguage.move(1)")
+press(rt, "ARROW_DOWN")
 check("and the next",
       said(rt)[-1].startswith("简体中文, 2 of 9"),
       said(rt)[-1])
-rt.execute("ITBLanguage.move(-1)")
-rt.execute("ITBLanguage.move(-1)")
+press(rt, "ARROW_UP")
+press(rt, "ARROW_UP")
 check("up from the first wraps round to Close, the last row",
       "Close" in said(rt)[-1], said(rt)[-1])
-rt.execute("ITBLanguage.move(-1)")
+press(rt, "ARROW_UP")
 check("and once more reaches the last language",
       said(rt)[-1].endswith("9 of 9"), said(rt)[-1])
 
@@ -201,11 +239,30 @@ check("no two rows are placed on top of each other",
       "which is why those rects were not followed; these clash: %s"
       % (dupes[:3],))
 
+# -- left and right move a column, because this is a grid -----------------
+print()
+rt = rig()
+rt.execute("ITBLanguage.install()")
+press(rt, "ARROW_DOWN")
+press(rt, "ARROW_RIGHT")
+check("right moves a whole column, not a row",
+      said(rt)[-1].startswith("Polski"),
+      "%s - English is at the top of column one, Polski at the top of "
+      "column two" % said(rt)[-1])
+press(rt, "ARROW_LEFT")
+check("and left comes back",
+      said(rt)[-1].startswith("English"), said(rt)[-1])
+check("Home and End are taken too",
+      press(rt, "HOME") and press(rt, "END"),
+      "every other screen in this mod offers them")
+
 # -- Enter presses the row ------------------------------------------------
 print()
 rt = rig()
-rt.execute("ITBLanguage.move(1)")
-rt.execute("ITBLanguage.activate()")
+rt.execute("ITBLanguage.install()")
+press(rt, "ARROW_DOWN")
+check("Enter is taken by the hook",
+      press(rt, "RETURN"), "it must not fall through either")
 clicked = [(int(c["x"]), int(c["y"])) for c in rt.eval("clicked").values()]
 check("Enter clicks the row it is standing on",
       len(clicked) == 1, "%d click(s)" % len(clicked))
@@ -222,7 +279,8 @@ check("while the log records the aim and where it came from",
 
 # Moving reads the row and points at it, so the game lights it up.
 rt = rig()
-rt.execute("ITBLanguage.move(1)")
+rt.execute("ITBLanguage.install()")
+press(rt, "ARROW_DOWN")
 hovered = [(int(c["x"]), int(c["y"])) for c in rt.eval("hovered").values()]
 check("moving points the cursor at the row as well as reading it",
       hovered and hovered[-1] == (528, 288), "%s" % (hovered[-1:],))
