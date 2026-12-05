@@ -229,7 +229,17 @@ end
 --]]
 local MEASURED = {
 	-- the promotion panel's Understood, centre of its frame
-	pilot_news_done = { sx = 1000, sy = 736 },
+	--[[
+		2.13.26: family, because these three are not on the same screen.
+
+		The promotion panel is Point(ScreenSizeX()/2 - 200,
+		ScreenSizeY()/2 - 125), which is centred; UNDO MOVE and RESET
+		TURN hang off UI_Box, which is not. 2.13.25 sent all three
+		through the combat conversion and so moved this one by the
+		combat box's own origin - 93 pixels at 1536 x 865 - on a panel
+		that was right. Each entry now names its own anchor.
+	--]]
+	pilot_news_done = { sx = 1000, sy = 736, family = "centre" },
 
 	--[[
 		2.6.0: UNDO MOVE, measured off a 1920x1080 screenshot.
@@ -249,7 +259,7 @@ local MEASURED = {
 
 		Centre of the real frame, then: (431, 131).
 	--]]
-	undo = { sx = 431, sy = 131 },
+	undo = { sx = 431, sy = 131, family = "combat" },
 
 	--[[
 		RESET TURN, measured the same way: frame at x 665..851,
@@ -261,7 +271,7 @@ local MEASURED = {
 		about these buttons by enough to miss entirely, and the centre
 		of the frame the game actually draws is the better aim.
 	--]]
-	undoTurn = { sx = 758, sy = 44 },
+	undoTurn = { sx = 758, sy = 44, family = "combat" },
 }
 
 --[[
@@ -282,8 +292,12 @@ function ITBUiButtons.aimPoint(entry)
 		     + (387,-5), and combat_morale_bar is UI_Box + (65,15), so this
 		     measurement belongs to the combat box and not to the screen's
 		     centre. At 1536 x 865 the centred answer was 25 pixels below
-		     the button's bottom edge. --]]
-		local x, y = ITBSpeech.combatPoint(fix.sx, fix.sy)
+		     the button's bottom edge. 2.13.26 takes the anchor from the
+		     entry, because the promotion panel in the same table is
+		     centred. --]]
+		local x, y = (ITBAim ~= nil and ITBAim.convert)
+			and ITBAim.convert(fix.sx, fix.sy, fix.family)
+			or ITBSpeech.shotPoint(fix.sx, fix.sy)
 		local cx, cy = math.floor(x + 0.5), math.floor(y + 0.5)
 		LOGF("ITB UiButtons: %s has a bad rectangle, aiming at the measured "
 			.. "point (%d,%d) instead of (%d,%d)",

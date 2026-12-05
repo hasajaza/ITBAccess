@@ -860,8 +860,16 @@ local function aimOf(it, forClick)
 		centred conversion carried every measured stop here 128 pixels
 		to the right at 1536 x 865. See the note on ITBSpeech.panelPoint.
 	--]]
-	if forClick then return ITBSpeech.panelPoint(it.sx, it.sy) end
-	return ITBSpeech.panelPoint(it.tipx or it.sx, it.tipy or it.sy)
+	--[[ 2.13.26: through ITBAim, so every screen converts the same way
+	     and the Shift+F11 probe reports the number this returns. --]]
+	local function convert(sx, sy)
+		if ITBAim ~= nil and ITBAim.convert then
+			return ITBAim.convert(sx, sy, it.family or "panel")
+		end
+		return ITBSpeech.panelPoint(sx, sy)
+	end
+	if forClick then return convert(it.sx, it.sy) end
+	return convert(it.tipx or it.sx, it.tipy or it.sy)
 end
 
 -- ------------------------------------------------------- what is known
@@ -4773,6 +4781,11 @@ ITBMechScreen.captureScreen = captureScreen
 -- The two the harness drives the stops through. M IS ITBMechScreen, so
 -- these carry "ForTest" rather than shadowing anything it keeps.
 ITBMechScreen.itemsForTest = items
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the mech screen", function() return items() end, "panel")
+end
 ITBMechScreen.knownForTest = knownFor
 
 --[[

@@ -602,6 +602,11 @@ end
      local's own declaration captures a nil global, silently. --]]
 ITBHangar.pointFor = pointFor
 ITBHangar.itemsForTest = function() return items() end
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the hangar", function() return items() end, "centre")
+end
 ITBHangar.pointForTest = function(key) return pointFor(key) end
 
 local function windowOpen()

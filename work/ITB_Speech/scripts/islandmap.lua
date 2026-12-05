@@ -675,7 +675,7 @@ local function amountFor(name)
 end
 
 --[[
-	pin = "bar" on the five readouts: they live in the top resource bar,
+	family = "bar" on the five readouts: they live in the top resource bar,
 	which is pinned to the top of the screen. Grid defence is read from
 	the tooltip the game draws when the mouse is on it, so a stop 72
 	pixels below the bar reads nothing at all - "15% on grid diffence is
@@ -683,11 +683,11 @@ end
 	own formula and are not converted here.
 --]]
 local STATUS = {
-	{ kind = "info", name = "Reputation",   sx = 372,  sy = 37, pin = "bar" },
-	{ kind = "info", name = "Cores",        sx = 582,  sy = 37, pin = "bar" },
-	{ kind = "info", name = "Power grid",   sx = 987,  sy = 37, pin = "bar" },
-	{ kind = "info", name = "Grid defense", sx = 1262, sy = 33, pin = "bar" },
-	{ kind = "info", name = "People",       sx = 1437, sy = 37, pin = "bar" },
+	{ kind = "info", name = "Reputation",   sx = 372,  sy = 37, family = "bar" },
+	{ kind = "info", name = "Cores",        sx = 582,  sy = 37, family = "bar" },
+	{ kind = "info", name = "Power grid",   sx = 987,  sy = 37, family = "bar" },
+	{ kind = "info", name = "Grid defense", sx = 1262, sy = 33, family = "bar" },
+	{ kind = "info", name = "People",       sx = 1437, sy = 37, family = "bar" },
 	--[[ The three mech tabs are not placed from a measurement: tabPoint
 	     below works them out from the game's own formula. The measured
 	     pair is kept so that a reader of this table sees roughly where
@@ -2334,6 +2334,11 @@ end
 -- The harness walks the same list the arrows walk, rather than a copy
 -- of the way it is built.
 ITBIslandMap.itemsForTest = items
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the island map", function() return items() end, "centre")
+end
 function ITBIslandMap.focusedRegionState()
     if not I.active or I.briefing then return nil end
     local it = items()[I.focus]
@@ -2749,13 +2754,16 @@ local function aimAt(it, dx, dy)
 	-- region is in the island's own space, not the screen's, and the
 	-- mechs it cannot see at all.
 
-	--[[ 2.13.25: a stop carrying pin = "bar" is in the top resource bar,
-	     which the screen does not push down when it grows. --]]
+	--[[ 2.13.25: a stop carrying family = "bar" is in the top resource
+	     bar, which the screen does not push down when it grows. 2.13.26
+	     asks ITBAim, so every screen converts the same way and the
+	     Shift+F11 probe reports the number this returns. --]]
 	local x, y
-	if it ~= nil and it.pin == "bar" then
-		x, y = ITBSpeech.barPoint(it.sx or 0, it.sy or 0)
+	if ITBAim ~= nil and ITBAim.convert then
+		x, y = ITBAim.convert(it and it.sx or 0, it and it.sy or 0,
+			it and it.family)
 	else
-		x, y = ITBSpeech.shotPoint(it.sx or 0, it.sy or 0)
+		x, y = ITBSpeech.shotPoint(it and it.sx or 0, it and it.sy or 0)
 	end
 	return x + sdx, y + sdy, false
 end

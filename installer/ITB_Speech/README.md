@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.13.25. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.13.26. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -22,7 +22,7 @@ draws as pictures rather than text, such as the deploy button, the coin
 total, the Close buttons and the squad and pilot grids, can only be reached
 by position, and those positions were measured on one screen.
 
-2.13.22 to 2.13.25 fixed the biggest consequence of that. The game lays its interface
+2.13.22 to 2.13.26 fixed the biggest consequence of that. The game lays its interface
 out at fixed pixel distances from the centre of its window, which is what
 its own scripts/images.lua does in all 55 places it reads the screen size,
 and the mod used to treat those distances as fractions of the window
@@ -34,7 +34,7 @@ at 125 per cent it renders 1536 by 865, and every button near an edge was
 missed by tens of pixels. If you tried this mod before 2.13.22 and nothing
 would activate, that is why, and your scaling is probably not 150 per cent.
 
-2.13.25 finishes the job for the parts of the interface that are not
+2.13.26 finishes the job for the parts of the interface that are not
 centred at all. Some of what the game draws is pinned to an edge of the
 window instead: the top resource bar sits at the top whatever the window
 is (its own box is Rect2D(0,0,750,50)), the mech screen is pinned to the
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.13.25 will load and then stay completely silent.
+   ITB_Speech-2.13.26 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -483,6 +483,7 @@ it, such as a squad's description and price or a pilot's ability.
 | Shift + F9 | Click wherever the pointer already is |
 | F10 | What the interface scanner can see |
 | Shift + F10 | What the button prober can see |
+| Shift + F11 | Which stops the game places and which are still measured |
 
 
 ## Reporting a bug
