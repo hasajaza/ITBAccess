@@ -316,6 +316,13 @@ end
 	would put the cursor in the sea.
 --]]
 local function aimOf(it)
+	if it.tab ~= nil and ITBIslandMap ~= nil and ITBIslandMap.tabPoint then
+		local ok, tx, ty = pcall(ITBIslandMap.tabPoint, it.tab)
+		if ok and type(tx) == "number" then return tx, ty end
+	end
+	if it.pin == "bar" then
+		return ITBSpeech.barPoint(it.sx, it.sy)
+	end
 	return ITBSpeech.shotPoint(it.sx, it.sy)
 end
 
@@ -413,14 +420,20 @@ local function items()
 	end
 
 	local extra = {
-		{ kind = "info", name = "Reputation", sx = 372,  sy = 37 },
-		{ kind = "info", name = "Cores",      sx = 582,  sy = 37 },
-		{ kind = "info", name = "Power grid", sx = 987,  sy = 37 },
-		{ kind = "info", name = "Grid defense", sx = 1262, sy = 33 },
-		{ kind = "info", name = "People",     sx = 1437, sy = 37 },
-		{ kind = "mech", name = "Mech 1",     sx = 150,  sy = 343 },
-		{ kind = "mech", name = "Mech 2",     sx = 150,  sy = 538 },
-		{ kind = "mech", name = "Mech 3",     sx = 150,  sy = 733 },
+		--[[ 2.13.25: the same five readouts and the same three tabs as the
+		     island map, so the same two anchors. pin = "bar" is the top
+		     resource bar, pinned to the top of the window; tab is the mech
+		     column, pinned to its left. Neither follows the centre, and on
+		     a 1536 x 865 render the centred answer put the readouts 72
+		     pixels below the bar and the tabs 182 to the right of it. --]]
+		{ kind = "info", name = "Reputation", sx = 372,  sy = 37, pin = "bar" },
+		{ kind = "info", name = "Cores",      sx = 582,  sy = 37, pin = "bar" },
+		{ kind = "info", name = "Power grid", sx = 987,  sy = 37, pin = "bar" },
+		{ kind = "info", name = "Grid defense", sx = 1262, sy = 33, pin = "bar" },
+		{ kind = "info", name = "People",     sx = 1437, sy = 37, pin = "bar" },
+		{ kind = "mech", name = "Mech 1",     sx = 150,  sy = 343, tab = 1 },
+		{ kind = "mech", name = "Mech 2",     sx = 150,  sy = 538, tab = 2 },
+		{ kind = "mech", name = "Mech 3",     sx = 150,  sy = 733, tab = 3 },
 	}
 	for _, e in ipairs(extra) do list[#list + 1] = e end
 	return list

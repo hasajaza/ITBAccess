@@ -1,4 +1,4 @@
--- ITB Speech 2.13.24
+-- ITB Speech 2.13.25
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.24",
+	version = "2.13.25",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -362,6 +362,159 @@ function ITBSpeech.measuredPoint(rx, ry)
 end
 
 --[[
+	PINNED, NOT CENTRED - THE EXCEPTION THE NOTE ABOVE PREDICTED.
+
+	    "if a log ever shows one missing by the width of half the screen
+	     while its neighbours are right, that is what it will be."
+
+	Three of them turned up in one session, and the paragraph above
+	named the symptom before any of them was found.
+
+	    "reputations is not read, cores are not read, 15% on grid
+	     diffence is not read, on mech screen: health is reading 3
+	     movement in stead of 3 health"
+
+	Every number here is from his 14:28-14:33 log at render 1536 x 865
+	and from the game's own layout code.
+
+	THE TOP RESOURCE BAR is pinned to the TOP of the screen, not
+	centred on it. images.lua:967
+
+	    Boxes["top_bar"] = Rect2D(0,0,750,50)
+
+	and the mod itself has known the y for two builds without drawing
+	the conclusion: BAR_BOTTOM is 60 render pixels, and the icon route
+	in readBoxNumber accepts a star or a core only while it is still
+	up in that band. His own successful cores reading, on the mech
+	screen, is the proof:
+
+	    OCR: game (501,8) 100x32  ink 9-63, icon ends 28 -> '0'
+
+	y 8, at 1536 x 865. The island map asked the centred question for
+	the same bar and got
+
+	    OCR: game (363,81) 112x32  ink -1--1 ... '' holds no figure
+
+	81 is 8 plus (865-721)/2. The strip was blank because the bar is
+	not there; it never moved. The x of that same reading was right -
+	363, and the star icon's own drawn rect at this size is 369 - so
+	the bar follows the screen's centre sideways and its top edge not
+	at all.
+
+	THE MECH SCREEN is pinned to the LEFT. images.lua:1033
+
+	    local mech_loc   = 55 + (ScreenSizeY()-55)/2 - (370)/2 - 25
+	    local mech_loc_x = math.min(12 + (ScreenSizeX() - 1024),45)
+
+	mech_loc is the centre plus a constant, so the y was always right.
+	mech_loc_x is 45 for every screen 1057 wide or more: the panel does
+	not move sideways at all. The centred question moved it anyway, by
+	(1536-1280)/2 = 128, which is how the Health stop came to be
+	standing on the Move button - Buttons["upgrade_health"] is 122 wide
+	and the two are 169 apart, so 128 is enough to cross from one to
+	the next and not enough to fall off the row.
+
+	WHY NONE OF IT SHOWED AT 150 PER CENT. At 1280 x 721 the centred
+	answer and the pinned answer are the same number:
+
+	    960 / 1.5 = 640 = 1280 / 2        540 / 1.5 = 360 = 721 / 2
+
+	The screenshots were taken at the one size where a pinned element
+	and a centred one cannot be told apart. Same coincidence as the
+	proportional conversion, in the other two corners of the screen.
+
+	So a measured point is converted one axis at a time. Centred is
+	still the default and still what nearly everything wants; pinned is
+	the measurement divided by 1.5 and nothing else, because at 1280 x
+	721 that IS its distance from the corner.
+--]]
+function ITBSpeech.pinnedPoint(sx, sy, pinX, pinY)
+	local x, y
+	if pinX then
+		x = (sx or 0) / MEASURED_PER_RENDER
+	else
+		x = ScreenSizeX() / 2 + ((sx or 0) - 960) / MEASURED_PER_RENDER
+	end
+	if pinY then
+		y = (sy or 0) / MEASURED_PER_RENDER
+	else
+		y = ScreenSizeY() / 2 + ((sy or 0) - 540) / MEASURED_PER_RENDER
+	end
+	return x, y
+end
+
+--[[ The strategy top bar: reputation, cores, power grid, grid defence,
+     saved people. Sideways with the centre, downwards not at all. --]]
+function ITBSpeech.barPoint(sx, sy)
+	return ITBSpeech.pinnedPoint(sx, sy, false, true)
+end
+
+--[[
+	How far the mech screen's left pin has moved from the screenshot's.
+
+	images.lua:1033 again. 45 is what the formula gives at 1280 wide,
+	which is the render the measurements were taken on, so a screen
+	1057 or wider shifts by nothing and a narrower one shifts left by
+	exactly as much as the game shifts it. The scale branch is the
+	game's own: at board scale 3 and above it adds the combat box's own
+	left edge.
+--]]
+function ITBSpeech.panelShift()
+	local shift = 0
+	pcall(function()
+		local now = math.min(12 + (ScreenSizeX() - 1024), 45)
+		local scale = rawget(_G, "GetDefaultScale")
+		if type(scale) == "function" and scale() > 2 then
+			local d = rawget(_G, "Default_UI_Box")
+			if type(d) == "table" and type(d.x) == "number" then
+				now = now + d.x
+			end
+		end
+		shift = now - 45
+	end)
+	return shift
+end
+
+--[[ The mech screen. Left pin in x, centre in y. --]]
+function ITBSpeech.panelPoint(sx, sy)
+	local x, y = ITBSpeech.pinnedPoint(sx, sy, true, false)
+	return x + ITBSpeech.panelShift(), y
+end
+
+--[[
+	The combat screen, which hangs off UI_Box.
+
+	images.lua:638. UI_Box is a box of a fixed base size for the board
+	scale - 1350 x 800 at scale 2, 1800 x 900 at 3, 2300 x 1240 at 4 -
+	centred in whatever the window has left over and clamped at zero:
+
+	    local UI_x = math.max(0, ScreenSizeX() - base_x)/2
+	    local UI_y = math.max(0, ScreenSizeY() - base_y)/2
+
+	Buttons["done_testing"], Buttons["action_end"], Boxes["deploy_box"],
+	Location["pawn_list"], Location["undo_turn"] and the rest of the
+	combat furniture are written as UI_Box plus a constant. On 1280 x
+	721 both terms clamp to zero, so UI_Box is at (0,0) and a measured
+	point needed nothing but the 1.5 - which is why every one of these
+	was right on the screenshots and nowhere else.
+
+	The box is read from the game rather than recomputed, so a player
+	on a bigger board scale is followed too.
+--]]
+function ITBSpeech.combatPoint(sx, sy)
+	local x, y = ITBSpeech.pinnedPoint(sx, sy, true, true)
+	local ox, oy = 0, 0
+	pcall(function()
+		local boxes = rawget(_G, "Boxes")
+		local b = (type(boxes) == "table") and boxes["ui_box"] or nil
+		if type(b.x) == "number" and type(b.y) == "number" then
+			ox, oy = b.x, b.y
+		end
+	end)
+	return x + ox, y + oy
+end
+
+--[[
 	Wait for something to go away after a click, patiently.
 
 	Every module used to check its click once, 800 or 900 ms later. The
@@ -584,7 +737,12 @@ end
 local function readBoxNumber(box, what, onDone, patterns)
 	if ITBSpeech.readRegionAsk == nil then pcall(onDone, nil) return end
 
-	local fixedX, fixedY = ITBSpeech.shotPoint(box.sx, box.sy)
+	-- 2.13.25: the top bar is pinned to the top of the screen, so the
+	-- measured box is converted with barPoint and not with the centred
+	-- shotPoint. At his 150 per cent the two give the same y to within
+	-- half a pixel; at 125 they are 72 apart and the strip came back
+	-- blank.
+	local fixedX, fixedY = ITBSpeech.barPoint(box.sx, box.sy)
 	local fixedW, fixedH = ITBSpeech.shotSize(box.sw, box.sh)
 
 	local function readFixed()
@@ -1376,7 +1534,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.24: initialization successful")
+	LOG("ITB Speech 2.13.25: initialization successful")
 end
 
 --[[
@@ -2740,7 +2898,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.24)")
+	LOG("ITB Speech: loading successful (2.13.25)")
 end
 
 return speechMod

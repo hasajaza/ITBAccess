@@ -399,7 +399,8 @@ local function items()
 	list[#list + 1] = slot("Undo",            697,  773, { key = "upgrade_undo",
 		  boxKey = "upgrade_undo_box" })
 
-	list[#list + 1] = slot("Health",          947,  325, { kind = "health" })
+	list[#list + 1] = slot("Health",          947,  325, { kind = "health",
+		  btnKey = "upgrade_health" })
 	--[[
 		1.65.0: these two are READ at the stat above them.
 
@@ -413,7 +414,8 @@ local function items()
 	                                                      tipx = 947,  tipy = 325,
 	                                                      locKey = "upgrade_health_loc",
 	                                                      locBox = "upgrade_upgrade_0" })
-	list[#list + 1] = slot("Move",           1197,  325, { kind = "move" })
+	list[#list + 1] = slot("Move",           1197,  325, { kind = "move",
+		  btnKey = "upgrade_move" })
 	list[#list + 1] = slot("Move upgrade",   1165,  371, { kind = "moveUp",
 	                                                      tipx = 1197, tipy = 325,
 	                                                      locKey = "upgrade_movement_loc",
@@ -699,8 +701,8 @@ local function aimOf(it, forClick)
 			if pick == nil then pick = spots[#spots] end
 
 			if math.abs((pick.sx or 0) - it.sx) <= 120 then
-				local x = ITBSpeech.shotPoint(pick.sx, 0)
-				local _, y = ITBSpeech.shotPoint(it.sx, it.sy)
+				local x = ITBSpeech.panelPoint(pick.sx, 0)
+				local _, y = ITBSpeech.panelPoint(it.sx, it.sy)
 				aimLog(it.name, "ITB MechScreen: %s aimed at the %s pip the "
 					.. "companion found at screen x %d on line %d -> (%d,%d), "
 					.. "instead of the measured x %d",
@@ -851,8 +853,15 @@ local function aimOf(it, forClick)
 			.. "Location has it (%s, %s), using the measured point",
 			tostring(it.name), tostring(it.btnKey), tostring(it.locKey))
 	end
-	if forClick then return ITBSpeech.shotPoint(it.sx, it.sy) end
-	return ITBSpeech.shotPoint(it.tipx or it.sx, it.tipy or it.sy)
+	--[[
+		2.13.25: panelPoint, not shotPoint. This screen is pinned to the
+		LEFT of the window (images.lua:1033, mech_loc_x is 45 for every
+		screen 1057 wide or more) and centred only downwards, so the
+		centred conversion carried every measured stop here 128 pixels
+		to the right at 1536 x 865. See the note on ITBSpeech.panelPoint.
+	--]]
+	if forClick then return ITBSpeech.panelPoint(it.sx, it.sy) end
+	return ITBSpeech.panelPoint(it.tipx or it.sx, it.tipy or it.sy)
 end
 
 -- ------------------------------------------------------- what is known
@@ -920,8 +929,8 @@ local STAT_POINTS = {
 		guess about which skill slot it came from: if the game is
 		drawing it, the pilot has it.
 	--]]
-	health = { sx = 947,  sy = 325, word = "Health", base = "Base Health", up = "Health Upgrade", pilot = "Pilot_HealthShort" },
-	move   = { sx = 1197, sy = 325, word = "Move",   base = "Base Move",   up = "Move Upgrade",   pilot = "Pilot_MoveShort" },
+	health = { sx = 947,  sy = 325, btn = "upgrade_health", word = "Health", base = "Base Health", up = "Health Upgrade", pilot = "Pilot_HealthShort" },
+	move   = { sx = 1197, sy = 325, btn = "upgrade_move",   word = "Move",   base = "Base Move",   up = "Move Upgrade",   pilot = "Pilot_MoveShort" },
 }
 
 --[[
@@ -938,7 +947,46 @@ local function readStat(which, onDone)
 	for id, e in pairs(ITBScreenText.prev or {}) do before[id] = e.text or true end
 
 	if ITBScreenText then ITBScreenText.forceUntil = os.clock() + 4.0 end
-	local x, y = ITBSpeech.shotPoint(spot.sx, spot.sy)
+
+	--[[
+		2.13.25: THE GAME'S OWN BUTTON FIRST, AND A PINNED POINT AFTER.
+
+		    "on mech screen: health is reading 3 movement in stead of
+		     3 health"
+
+		Exactly what it says. images.lua:1072 and 1079:
+
+		    Buttons["upgrade_health"] = Button(Rect2D(health_loc, Point(122,32)),"",12)
+		    Buttons["upgrade_move"]   = Button(Rect2D(move_loc,   Point(122,32)),"",12)
+
+		with health_loc and move_loc 169 pixels apart on the same row.
+		The measured Health point converted to render x 759 at 1536 x
+		865, and the Move button covers 716 to 838: the cursor was
+		standing on Move, so the game drew the Move tooltip and the mod
+		read it out faithfully. 128 of those pixels are the centred
+		conversion's error on a left-pinned screen; the rest is the gap
+		between the two buttons being smaller than the error.
+
+		Both buttons carry real rectangles, so the stat is now pointed
+		at the one the game drew, by name. The measured point stays as
+		the fallback and is converted with panelPoint.
+	--]]
+	local x, y
+	if spot.btn ~= nil and ITBUiButtons ~= nil and ITBUiButtons.liveByKey then
+		local ok, e = pcall(ITBUiButtons.liveByKey, spot.btn)
+		if ok and type(e) == "table" and type(e.cx) == "number" then
+			x, y = e.cx, e.cy
+			LOGF("ITB MechScreen: %s read at the game's own Buttons[%s] "
+				.. "(%d,%d) %dx%d -> (%d,%d)", which, spot.btn,
+				e.x, e.y, e.w, e.h, x, y)
+		end
+	end
+	if x == nil then
+		x, y = ITBSpeech.panelPoint(spot.sx, spot.sy)
+		LOGF("ITB MechScreen: %s read at the measured point -> (%d,%d) "
+			.. "of %dx%d", which, math.floor(x + 0.5), math.floor(y + 0.5),
+			ScreenSizeX(), ScreenSizeY())
+	end
 	ITBSpeech.hover(x, y)
 
 	modApi:scheduleHook(1100, function()
@@ -3710,8 +3758,8 @@ function ITBMechScreen.activate()
 		end
 
 		M.carrying = nil
-		local fx, fy = ITBSpeech.shotPoint(held.sx, held.sy)
-		local tx, ty = ITBSpeech.shotPoint(it.sx, it.sy)
+		local fx, fy = ITBSpeech.panelPoint(held.sx, held.sy)
+		local tx, ty = ITBSpeech.panelPoint(it.sx, it.sy)
 		ITBSpeech.sayf("Moving %s to %s", held.what or held.name, it.name)
 		if ITBSpeech.drag then
 			ITBSpeech.drag(fx, fy, tx, ty)
@@ -4855,7 +4903,7 @@ end
 	below turn into (80,668).
 --]]
 function ITBMechScreen.closeByClick()
-	local x, y = ITBSpeech.shotPoint(120, 1000)
+	local x, y = ITBSpeech.panelPoint(120, 1000)
 	pcall(function()
 		local boxes = rawget(_G, "Boxes")
 		local b = (type(boxes) == "table") and boxes["upgrade_box"] or nil
@@ -5384,7 +5432,7 @@ function ITBMechScreen.install()
 				ITBSpeech.click(e.cx, e.cy)
 			else
 				local rows = { 343, 538, 733 }
-				local x, y = ITBSpeech.shotPoint(150, rows[which])
+				local x, y = ITBSpeech.panelPoint(150, rows[which])
 				LOGF("ITB MechScreen: no upgrade_tab%d rect, clicking the "
 					.. "measured row at (%d,%d)", which,
 					math.floor(x + 0.5), math.floor(y + 0.5))
