@@ -122,6 +122,55 @@ check("which is not where the fraction arithmetic sent the click",
       "(%.0f,%.0f) - 2.13.21 computed (1205,81) and the button was not "
       "there" % start)
 
+# -- a size and a step are not a place ----------------------------------
+#
+# The same day's second fault, and mine. While shotPoint was
+# proportional, passing a width or a step through it happened to work:
+# 240 wide became 240 x render/1920, and a step of (0,0) stayed (0,0).
+# Through a centred conversion (0,0) is the top left corner of the
+# screen, not the origin of anything, and the island map's aimAt added
+# shotPoint(0,0) to every target as a zero offset:
+#
+#     13:51:49  Mech 1 - clicking the portrait at render (356,374)
+#     13:51:51  Mech 1 - the click did not open it
+#     13:51:52  Mech 1 - after the key the mech screen is still not open
+#
+# The portrait is at (228,301) on that screen. 356 - 228 = 128 and
+# 374 - 301 = 73, which is shotPoint(0,0) at 1536 x 865.
+for (W, H) in ((1280, 721), (1536, 865), (1920, 1081)):
+    rt = at(W, H)
+    rt.execute("zx, zy = ITBSpeech.shotSize(0, 0)")
+    check("a step of nothing is nothing at %d x %d" % (W, H),
+          abs(float(rt.eval("zx"))) < 0.01 and abs(float(rt.eval("zy"))) < 0.01,
+          "(%s,%s) - this is what was added to every island-map target"
+          % (rt.eval("zx"), rt.eval("zy")))
+
+    rt.execute("sw, sh = ITBSpeech.shotSize(240, 105)")
+    check("and a size is scaled, the same at every render size (%d x %d)"
+          % (W, H),
+          abs(float(rt.eval("sw")) - 160) < 0.01
+          and abs(float(rt.eval("sh")) - 70) < 0.01,
+          "(%.1f,%.1f) against (160,70) - an OCR box that grows with the "
+          "window reads the wrong strip"
+          % (float(rt.eval("sw")), float(rt.eval("sh"))))
+
+# The island map's own arithmetic: a measured place plus a step of zero.
+# His 3 Nov log, at 150 per cent, has the portraits answering at render
+# (100,229), (100,359) and (100,489) with "the mech screen is open".
+for (W, H, want) in ((1280, 721, (100, 229)), (1536, 865, (228, 301))):
+    rt = at(W, H)
+    rt.execute("""
+        local x, y = ITBSpeech.shotPoint(150, 343)
+        local dx, dy = ITBSpeech.shotSize(0, 0)
+        mx, my = x + dx, y + dy
+    """)
+    got = (float(rt.eval("mx")), float(rt.eval("my")))
+    check("the first mech portrait is at (%d,%d) on a %d x %d screen"
+          % (want[0], want[1], W, H),
+          abs(got[0] - want[0]) <= 1 and abs(got[1] - want[1]) <= 1,
+          "(%.1f,%.1f) - 3 Nov log: clicking the portrait at render "
+          "(100,229), the mech screen is open" % got)
+
 # -- the centre, and the way back ---------------------------------------
 for (W, H) in ((1280, 721), (1536, 865), (1024, 577), (1920, 1081)):
     rt = at(W, H)

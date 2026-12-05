@@ -1185,7 +1185,7 @@ function ITBStore.readPrice()
 		.. "badge is read instead", it.name)
 
 	local x, y = ITBSpeech.shotPoint(it.px - BADGE_W / 2, it.py - BADGE_H / 2)
-	local w, h = ITBSpeech.shotPoint(BADGE_W, BADGE_H)
+	local w, h = ITBSpeech.shotSize(BADGE_W, BADGE_H)
 
 	-- Floored before logging: "%d" on a fraction raises in this Lua, and
 	-- inside a pcall that loses the whole line silently.

@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.13.22. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.13.23. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -22,7 +22,7 @@ draws as pictures rather than text, such as the deploy button, the coin
 total, the Close buttons and the squad and pilot grids, can only be reached
 by position, and those positions were measured on one screen.
 
-2.13.22 fixed the biggest consequence of that. The game lays its interface
+2.13.22 and 2.13.23 fixed the biggest consequence of that. The game lays its interface
 out at fixed pixel distances from the centre of its window, which is what
 its own scripts/images.lua does in all 55 places it reads the screen size,
 and the mod used to treat those distances as fractions of the window
@@ -103,7 +103,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.13.22 will load and then stay completely silent.
+   ITB_Speech-2.13.23 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
