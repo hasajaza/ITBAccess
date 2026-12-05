@@ -3661,8 +3661,73 @@ function ITBMechScreen.activate()
 						the tooltip did not come - but it knows exactly
 						what the risk of guessing is.
 					--]]
+					--[[
+						2.13.32: WHEN THE SCREEN ITSELF SAYS THERE WAS
+						NOTHING TO SPEND, SAY THAT INSTEAD.
+
+						His 18:45 log, three lines in one second:
+
+						    18:45:27  reactor row shows 0 free, 2 in use
+						    18:45:27  Move upgrade left every pip exactly
+						              as it was
+						    18:45:28  the stat could not be read
+
+						With no free power the press cannot have done
+						anything, so there is nothing to undo and no
+						ambiguity to warn about - and the sentence below
+						sent him to check a stat that had not moved.
+
+						The 2.10.60 note is why this reads the SCREEN and
+						not the record: pawn.reactor is frozen while this
+						screen is open and was confidently wrong once
+						already. M.pips is the pip row the companion
+						photographed, and the re-read above refreshed it
+						moments ago. Two independent readings of the same
+						screen agreeing - no free power, and no pip moved
+						- is a fact worth stating plainly.
+					--]]
+					local free, still = nil, false
+					pcall(function()
+						if type(M.pips) ~= "table" then return end
+						if M.pipsAt == nil or os.clock() - M.pipsAt > 5 then
+							return
+						end
+						if M.pips[REACTOR_LINE] ~= nil then
+							free = M.pips[REACTOR_LINE].power
+						end
+						if pipsBefore ~= nil then
+							local snap = {}
+							for i, e in ipairs(M.pips) do
+								snap[i] = string.format("%d/%d/%d",
+									e.power or 0, e.spent or 0, e.hollow or 0)
+							end
+							still = (table.concat(snap, "|") == pipsBefore)
+						end
+					end)
+
+					--[[
+						Only for the two stat nodes. Install and Undo
+						reach this branch too, and for those a reactor
+						row reading 0 means something else entirely -
+						an Install that found no core to install - so
+						they keep the warning below.
+					--]]
+					local stat = (it.kind == "moveUp" or it.kind == "healthUp")
+
+					if stat and free == 0 and still then
+						LOGF("ITB MechScreen: after %s the stat could not be "
+							.. "read, but the reactor row on screen shows no "
+							.. "free power and no pip moved, so nothing was "
+							.. "spent", what)
+						ITBSpeech.say("No free reactor power, so nothing was "
+							.. "spent. Install a core first.", false)
+						return
+					end
+
 					LOGF("ITB MechScreen: after %s the stat could not be read "
-						.. "- warned that a second press would undo it", what)
+						.. "- warned that a second press would undo it "
+						.. "(reactor row free power: %s, pips unchanged: %s)",
+						what, tostring(free), tostring(still))
 					ITBSpeech.say("Could not read the result, so it may have "
 						.. "worked. These nodes toggle: pressing again would "
 						.. "take it back out. Move onto Health or Move to hear "

@@ -1,0 +1,196 @@
+Hello everyone!
+
+I'm sharing the public beta of an accessibility mod for Into the Breach, which makes this excellent turn-based strategy game playable by blind players using a screen reader and keyboard.
+
+This post is kept up to date. The current version is 2.13.31.
+
+IMPORTANT IF YOU TRIED THIS MOD BEFORE AND NOTHING WORKED
+
+Please read this part even if you gave up on an earlier version.
+
+Several people told me the mod did nothing for them, even though they were using 1920 by 1080 exactly as I was. The cause was Windows display scaling, not resolution. My own Windows is set to 150 per cent; theirs was 125 per cent. At 150 per cent the game renders 1280 by 721 pixels, and at 125 per cent it renders 1536 by 865, and the mod was computing the position of every button as if the interface stretched with the window. It does not. The game places its interface at fixed pixel distances from the edges and the centre of its window, so every button near an edge was missed by tens of pixels and nothing would activate.
+
+Versions 2.13.22 to 2.13.31 fixed this properly. The positions are now derived from the game's own layout code rather than from measurements taken on my screen, and they have been checked against it at several window sizes. If you tried an earlier version and nothing responded, that is why, and it is worth trying again.
+
+ABOUT THE GAME
+
+Into the Breach is a turn-based strategy game developed by Subset Games, the creators of FTL: Faster Than Light.
+
+You control a squad of three powerful mechs fighting against giant alien creatures called the Vek. Your mission is to protect cities, complete objectives, and save humanity across several islands.
+
+Each battle takes place on an 8-by-8 grid. The interesting part is that enemies reveal their intended attacks before your turn, allowing you to plan your moves carefully.
+
+You can push enemies into water, redirect attacks, protect civilian buildings, upgrade your mechs, recruit pilots, unlock new squads, and experiment with different strategies.
+
+The game offers a lot of replayability, with different squads, weapons, missions, enemies, and environmental challenges.
+
+ABOUT THE ACCESSIBILITY MOD
+
+The mod is called ITB Access Speech. It provides speech output and keyboard navigation across the game, including:
+
+Main menus, options, profiles, squad selection, pilot selection, and the language window.
+
+Island maps, available missions, mission objectives, and rewards.
+
+The battlefield, including terrain, enemies, buildings, hazards, and environmental effects.
+
+Enemy positions, intended attacks, and the order in which the Vek will strike.
+
+Mech movement, weapon targeting, attack descriptions, and combat results.
+
+Mech upgrades, reactor cores, equipment, pilot abilities, and the store.
+
+Achievements, statistics, and the final island.
+
+The mod also provides keyboard commands to examine individual tiles, read entire rows or columns, inspect threats, select units, and review information.
+
+Speech supports JAWS and NVDA, with Windows SAPI as an alternative. Your own screen reader is used when it is running.
+
+The objective is to make the original game accessible without changing its mechanics or difficulty. The mod reports what is on screen and lets the game decide what is legal. It never grants an action the game would refuse, and never refuses one the game would allow.
+
+MY EXPERIENCE SO FAR
+
+I have completed full runs with different squads, played through the islands, completed missions, managed my mechs and upgrades, and reached and completed the final battles.
+
+The experience has been very enjoyable, especially because the game involves so much planning and tactical decision-making.
+
+This is still a beta. The mod is developed and used by one blind player on one machine, and although the display scaling problem above is now fixed, other things may still behave differently on your system. That is exactly what I need help with.
+
+REQUIREMENTS
+
+The Steam version of Into the Breach, tested with game version 1.2.93.
+
+Windows.
+
+A keyboard.
+
+The installer includes Into the Breach Mod Loader 2.9.6 and the necessary accessibility components.
+
+Any Windows display scaling. 150 and 125 per cent are both tested. If yours is something else and a screen misbehaves, please tell me your scaling as well as your resolution.
+
+DOWNLOAD
+
+[url]https://github.com/hasajaza/ITBAccess/releases/latest[/url]
+
+Please read the included README.md carefully. It contains the full keyboard command list, troubleshooting information, known limitations, and instructions for reporting bugs.
+
+INSTALLATION AND FIRST-TIME SETUP
+
+Download the ZIP archive and extract it to a folder of your choice.
+
+Open the extracted folder and run install.cmd. This is the recommended installation method. The installer finds your Steam copy of Into the Breach by asking Steam where its libraries are, installs the Mod Loader, this mod and NVDA's controller client, and says out loud what it is doing. If Windows requests administrator permission, allow it.
+
+The installer also fixes a setting in the game that used to trap people. If the game is set to run without OpenGL 1, the Mod Loader loads no mods at all, and the only way out is a box called Restart Required that can be pressed with a mouse and nothing else. The installer corrects that setting for you, so in the normal case you will never see that box. If it cannot, it tells you exactly how to deal with it.
+
+The very first start after installing loads no mods and says nothing at all. That is normal and it is not a fault. The Mod Loader has to repack the game's resources once, and it can only do that while the game is running, so the change takes effect on the next start. Start the game, wait for it to open, quit, and start it again.
+
+From the second start onwards, about a second and a half after the mods finish loading, you should hear:
+
+Into the Breach accessibility ready
+
+On that first proper start, the Mod Loader shows two dialogs of its own, titled New Mode - Debug Mode and News, each with OK and GOT IT, DON'T TELL ME AGAIN. They sit on top of everything, so nothing else will respond until they are dealt with. They are read out when they appear; use the arrows to pick a button and Enter to press it.
+
+When creating a new profile, pay attention to the name field. A name such as Alpha may already be in it. Delete the existing name completely before typing your own.
+
+From the main menu, open Mod Content and make sure the mod called Memedit is enabled. It is what lets the mod read your grid defence percentage directly from the game instead of from a tooltip. Everything else works without it.
+
+KEYBOARD COMMANDS
+
+The README has the full list, screen by screen, and is worth reading rather than relying on this summary. A few of the most useful:
+
+Reading the board:
+
+Arrows: move the cursor one tile.
+
+I: the tile under the cursor in full, including unit, health and status.
+
+B: a summary of the whole board.
+
+E: every enemy on the board.
+
+T: what is threatening you this turn.
+
+O: the mission and its objectives.
+
+U: the mech that is selected now.
+
+N: move to the next Vek.
+
+Ctrl and arrows: move the cursor four tiles at a time.
+
+Ctrl and R, Ctrl and C: read the cursor's row or column.
+
+Ctrl and A: the attack order, which Vek strikes first.
+
+Ctrl and U: your squad's reputation, cores and grid.
+
+Moving and shooting:
+
+A, S, D: select the first, second and third mech.
+
+1 and 2: arm this mech's first or second weapon.
+
+R: repair.
+
+P: move to the tile under the cursor.
+
+Y: fire at the tile under the cursor.
+
+Enter: the same as P while moving, and the same as Y while aiming.
+
+K: cancel what you are doing.
+
+I while aiming: describe the shot in full.
+
+Shift: undo movement. Backspace: reset turn.
+
+There are many more commands for deployment, upgrades, the store, and the other screens.
+
+BETA TESTING AND KNOWN LIMITATIONS
+
+Parts of the game's interface are drawn as pictures rather than text and can only be reached by position. Those positions now come from the game's own layout wherever the game declares one, and from careful measurement where it does not. Where the mod is still working from a measurement, it will tell you: press Shift and F11 on any screen and it reports, out loud and into the log, how many of that screen's stops the game places itself and how many are still measured. That is the single most useful thing you can send me about a screen that misbehaves.
+
+What has not been tested: aspect ratios other than 16 by 9, such as ultrawide or 16 by 10; windowed mode rather than fullscreen; and very large screens. Fullscreen is the better tested path, so start there.
+
+There are also some remaining limitations with the pilot selection grid and certain achievement screens.
+
+I would especially appreciate testing with different squads, pilots, weapons, missions, difficulty levels, screen resolutions and Windows display scalings.
+
+REPORTING BUGS AND SUGGESTING IMPROVEMENTS
+
+This is the main reason for releasing the mod publicly. If you hit a problem, please report it here. Even small issues are useful.
+
+When reporting a bug, please include:
+
+What you were doing when the problem happened.
+
+What the mod said, and what you expected it to say or do.
+
+Your screen resolution AND your Windows display scaling. Both matter, and the scaling is the one people forget.
+
+The modloader.log file. It is usually in Documents\My Games\Into the Breach.
+
+The companion.log file from the ITB_Speech folder if the problem involves speech.
+
+Shift and F11 pressed on the screen that misbehaved, before you leave it.
+
+Please copy the logs before restarting the game, because some of them are overwritten when the game launches again.
+
+I'm interested not only in bugs but also in suggestions for improving navigation, speech messages, keyboard commands, and the overall playing experience. If something is confusing, takes too many key presses, or could be announced more clearly, please tell me.
+
+FINAL WORDS
+
+Into the Breach is a game I believe blind strategy fans can enjoy a great deal. It rewards careful planning, offers interesting tactical challenges, and gives you many different ways to finish a run.
+
+Please test it, share your experiences, report any problems, and suggest improvements.
+
+I hope you enjoy the game as much as I have!
+
+Happy gaming!
+
+Steam:
+[url]https://store.steampowered.com/app/590380/Into_the_Breach/[/url]
+YouTube video demonstration:
+[url]https://www.youtube.com/watch?v=Z8xuO9iX6PI[/url]
+Mod link:
+[url]https://github.com/hasajaza/ITBAccess/releases/latest[/url]
