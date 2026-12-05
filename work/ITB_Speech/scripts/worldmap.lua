@@ -320,8 +320,8 @@ local function aimOf(it)
 		local ok, tx, ty = pcall(ITBIslandMap.tabPoint, it.tab)
 		if ok and type(tx) == "number" then return tx, ty end
 	end
-	if it.pin == "bar" then
-		return ITBSpeech.barPoint(it.sx, it.sy)
+	if ITBAim ~= nil and ITBAim.convert then
+		return ITBAim.convert(it.sx, it.sy, it.family)
 	end
 	return ITBSpeech.shotPoint(it.sx, it.sy)
 end
@@ -421,16 +421,16 @@ local function items()
 
 	local extra = {
 		--[[ 2.13.25: the same five readouts and the same three tabs as the
-		     island map, so the same two anchors. pin = "bar" is the top
+		     island map, so the same two anchors. family = "bar" is the top
 		     resource bar, pinned to the top of the window; tab is the mech
 		     column, pinned to its left. Neither follows the centre, and on
 		     a 1536 x 865 render the centred answer put the readouts 72
 		     pixels below the bar and the tabs 182 to the right of it. --]]
-		{ kind = "info", name = "Reputation", sx = 372,  sy = 37, pin = "bar" },
-		{ kind = "info", name = "Cores",      sx = 582,  sy = 37, pin = "bar" },
-		{ kind = "info", name = "Power grid", sx = 987,  sy = 37, pin = "bar" },
-		{ kind = "info", name = "Grid defense", sx = 1262, sy = 33, pin = "bar" },
-		{ kind = "info", name = "People",     sx = 1437, sy = 37, pin = "bar" },
+		{ kind = "info", name = "Reputation", sx = 372,  sy = 37, family = "bar" },
+		{ kind = "info", name = "Cores",      sx = 582,  sy = 37, family = "bar" },
+		{ kind = "info", name = "Power grid", sx = 987,  sy = 37, family = "bar" },
+		{ kind = "info", name = "Grid defense", sx = 1262, sy = 33, family = "bar" },
+		{ kind = "info", name = "People",     sx = 1437, sy = 37, family = "bar" },
 		{ kind = "mech", name = "Mech 1",     sx = 150,  sy = 343, tab = 1 },
 		{ kind = "mech", name = "Mech 2",     sx = 150,  sy = 538, tab = 2 },
 		{ kind = "mech", name = "Mech 3",     sx = 150,  sy = 733, tab = 3 },
@@ -442,6 +442,11 @@ end
 -- The harness reads the same list the arrows walk, rather than a copy of
 -- the way it is built.
 ITBWorldMap.itemsForTest = items
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the world map", function() return items() end, "centre")
+end
 
 -- The power grid is also readable directly (the game reads it this way in
 -- missions/missions.lua).

@@ -507,4 +507,10 @@ function ITBPilotSelect.install()
 	LOG("ITB PilotSelect: installed")
 end
 
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the pilot window", function() return items() end, "centre")
+end
+
 return ITBPilotSelect

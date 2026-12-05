@@ -1,4 +1,4 @@
--- ITB Speech 2.13.25
+-- ITB Speech 2.13.26
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.25",
+	version = "2.13.26",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1534,7 +1534,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.25: initialization successful")
+	LOG("ITB Speech 2.13.26: initialization successful")
 end
 
 --[[
@@ -1652,6 +1652,25 @@ function speechMod:load(options, version)
 		LOG("ITB Speech: mapprobe module loaded")
 	else
 		LOGF("ITB Speech: mapprobe module FAILED to load: %s", tostring(errMp))
+	end
+
+	--[[
+		2.13.26: FIRST, BECAUSE EVERY SCREEN ASKS IT WHERE TO POINT.
+
+		aim.lua holds the chain - button registry, Box, Location, drawn
+		picture, then the measurement through its own anchor - and the
+		registry of screens that Shift+F11 reports on. The screen modules
+		register themselves as they are required, so this has to be in
+		place before any of them.
+	--]]
+	local okAim, errAim = pcall(function()
+		require(self.scriptPath .. "aim")
+		ITBAim.install()
+	end)
+	if okAim then
+		LOG("ITB Speech: aim module loaded")
+	else
+		LOGF("ITB Speech: aim module FAILED to load: %s", tostring(errAim))
 	end
 
 	local okAct, errAct = pcall(function()
@@ -2293,7 +2312,22 @@ function speechMod:load(options, version)
 			is on F11 now, which nothing else claims.
 		--]]
 		elseif keycode == SDLKeycodes.F11 then
-			if ITBScreenText then ITBScreenText.toggle()
+			--[[
+				2.13.26: Shift+F11 is "what is the mod still guessing".
+
+				    "tell me where the mod is guessing untill now"
+
+				F1 to F11 were all taken and so were the Shift versions
+				of F7 to F10, so this sits beside the screen-text toggle
+				it shares a key with. It takes no action and changes
+				nothing: it asks every registered screen which of its
+				stops the game itself can place and which are still a
+				measurement, and writes the answer to the log.
+			--]]
+			if sdlext.isShiftDown() then
+				if ITBAim then ITBAim.reportAll()
+				else ITBSpeech.say("The aim module did not load") end
+			elseif ITBScreenText then ITBScreenText.toggle()
 			else ITBSpeech.say("Screen text module did not load") end
 			return true
 		elseif keycode == SDLKeycodes.F4 then
@@ -2898,7 +2932,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.25)")
+	LOG("ITB Speech: loading successful (2.13.26)")
 end
 
 return speechMod

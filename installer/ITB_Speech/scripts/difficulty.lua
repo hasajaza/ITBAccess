@@ -658,4 +658,10 @@ function ITBDifficulty.install()
 	LOG("ITB Difficulty: installed")
 end
 
+-- 2.13.26: so Shift+F11 can ask this screen what it is still
+-- guessing. Additive; nothing about the screen changes.
+if ITBAim ~= nil and ITBAim.register then
+	ITBAim.register("the difficulty window", function() return items() end, "centre")
+end
+
 return ITBDifficulty
