@@ -1,4 +1,4 @@
--- ITB Speech 2.13.32
+-- ITB Speech 2.13.35
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.32",
+	version = "2.13.35",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1584,7 +1584,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.32: initialization successful")
+	LOG("ITB Speech 2.13.35: initialization successful")
 end
 
 --[[
@@ -2054,6 +2054,23 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: store module FAILED to load: %s", tostring(errSt3))
 	end
 
+	--[[
+		2.13.35: the memory probe. A diagnostic, on Shift+F4, that reads
+		the Game object through memedit and reports whether the island's
+		region table is in there. It installs no hooks and touches no
+		screen, so it loads last among the readers and a failure here
+		costs nothing else.
+	--]]
+	local okMp, errMp = pcall(function()
+		require(self.scriptPath .. "memprobe")
+		ITBMemProbe.install()
+	end)
+	if okMp then
+		LOG("ITB Speech: memprobe module loaded")
+	else
+		LOGF("ITB Speech: memprobe module FAILED to load: %s", tostring(errMp))
+	end
+
 	local okRw, errRw = pcall(function()
 		require(self.scriptPath .. "reward")
 		ITBReward.install()
@@ -2399,6 +2416,21 @@ function speechMod:load(options, version)
 			else ITBSpeech.say("Screen text module did not load") end
 			return true
 		elseif keycode == SDLKeycodes.F4 then
+			--[[
+				2.13.35: Shift+F4 is the memory probe.
+
+				It asks one question - is the island's region table
+				inside the Game object - and writes the answer to the
+				log. It reads memory through memedit and writes nothing,
+				which is why it sits on the Shift of the key that
+				already means "diagnose". F1 to F11 are all taken and so
+				are the Shift versions of F7 to F11; Steam owns F12.
+			--]]
+			if sdlext.isShiftDown() then
+				if ITBMemProbe then ITBMemProbe.run()
+				else ITBSpeech.say("The memory probe did not load") end
+				return true
+			end
 			if ITBBoard then ITBBoard.diagnose()
 			else ITBSpeech.say("Board module did not load") end
 			return true
@@ -3000,7 +3032,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.32)")
+	LOG("ITB Speech: loading successful (2.13.35)")
 end
 
 return speechMod
