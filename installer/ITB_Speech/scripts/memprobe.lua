@@ -1,4 +1,4 @@
--- ITB Access - memory probe (2.13.35)
+-- ITB Access - memory probe (2.13.36)
 --
 -- ONE QUESTION, ASKED ONCE: IS THE ISLAND'S REGION TABLE INSIDE THE GAME
 -- OBJECT?
@@ -92,6 +92,66 @@ local function strides()
 end
 
 local MAX_HITS = 20
+
+--[[
+	2.13.36: THE FAR END OF EVERY POINTER THE GAME OBJECT HOLDS.
+
+	2.13.35 searched inside the Game object for the states and followed
+	its pointers looking for the names. His 17:03 log came back empty on
+	both counts - and that left one shape unchecked, which is the shape a
+	region array is most likely to have:
+
+	    the Game object holds a POINTER, and at the far end of it sits
+	    an array of eight region structs, whose state field is some way
+	    into each one
+
+	A pointer like that leads to numbers, not to a name, so the name
+	search could never find it, and the state search never left the
+	object. So each address is now followed and a window at the far end
+	is searched the same way the object itself was.
+
+	The window has to be big enough for eight regions and whatever sits
+	before the state field inside the first one; 1024 bytes covers a
+	stride of 128 with room to spare. Reading a window costs 1024 reads
+	across the dll boundary, so the addresses are filtered first with
+	memedit's own readability test - most of those 7563 words are not
+	pointers at all - and the number of windows is capped.
+--]]
+local WINDOW      = 1024
+local PROBE_CHUNK = 30
+local CHECK_CHUNK = 1200
+local MAX_WINDOWS = 2500
+
+--[[
+	Every place the eight states sit one after another inside one block,
+	at any of the strides a region array could have. The small-block
+	primitive: findStates does the same thing to the whole Game object,
+	in chunks, and memprobe_test holds the two to the same answers.
+--]]
+local function statesInBlock(bytes, states)
+	local size, hits = #bytes, {}
+	local list = strides()
+	for at = 1, size do
+		if string.byte(bytes, at) == states[1] then
+			for _, stride in ipairs(list) do
+				if at + 7 * stride <= size then
+					local all = true
+					for k = 2, 8 do
+						if string.byte(bytes, at + (k - 1) * stride)
+							~= states[k] then
+							all = false
+							break
+						end
+					end
+					if all then
+						hits[#hits + 1] = { offset = at - 1, stride = stride }
+					end
+				end
+			end
+		end
+	end
+	return hits
+end
 
 -- ------------------------------------------------------------- the truth
 
@@ -410,34 +470,158 @@ local function findNamesByPointer(dll, bytes, base, names, done)
 	step()
 end
 
+--[[
+	The states at the far end of a pointer.
+
+	Three steps, each chunked. Collect every four-byte word that could be
+	an address; ask memedit which of them can actually be read; then read
+	a window at each one and search it for the eight states, and for the
+	names while the bytes are in hand - a region struct that holds its
+	name as short text would carry it right there.
+--]]
+local function findStatesByPointer(dll, bytes, names, states, done)
+	local size = #bytes
+	local seen, words = {}, {}
+	for at = 1, size - 3, 4 do
+		local b1, b2, b3, b4 = string.byte(bytes, at, at + 3)
+		local v = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+		if v > 0x00010000 and v < 0x7FFFFFFF and not seen[v] then
+			seen[v] = true
+			words[#words + 1] = { at = at, v = v }
+		end
+	end
+
+	LOGF("ITB MemProbe: %d different address(es) in the Game object - "
+		.. "asking memedit which of them can be read", #words)
+
+	local readable, i, hits = {}, 1, {}
+
+	local function readWindow(addr)
+		local chars = {}
+		local ok = pcall(function()
+			for k = 0, WINDOW - 1 do
+				local b = dll.debug.getAddrByte(addr + k)
+				if type(b) ~= "number" then error("unreadable") end
+				chars[#chars + 1] = string.char(b % 256)
+			end
+		end)
+		if not ok then return nil end
+		return table.concat(chars)
+	end
+
+	local function sweep()
+		local n = 1
+		local function step()
+			local upto = math.min(n + PROBE_CHUNK - 1, #readable)
+			while n <= upto do
+				local c = readable[n]
+				local block = readWindow(c.v)
+				if block ~= nil then
+					for _, hit in ipairs(statesInBlock(block, states)) do
+						if #hits < MAX_HITS then
+							hits[#hits + 1] = {
+								fromOffset = c.at - 1, addr = c.v,
+								offset = hit.offset, stride = hit.stride,
+							}
+							LOGF("ITB MemProbe: the eight states are at the "
+								.. "far end of the pointer held at offset %d "
+								.. "(0x%x): address 0x%x, %d byte(s) in, "
+								.. "stride %d", c.at - 1, c.at - 1, c.v,
+								hit.offset, hit.stride)
+						end
+					end
+					for _, name in ipairs(names) do
+						local found = string.find(block, name, 1, true)
+						if found ~= nil then
+							LOGF("ITB MemProbe: the name %q is %d byte(s) into "
+								.. "the block at 0x%x, from the pointer held "
+								.. "at offset %d", name, found - 1, c.v,
+								c.at - 1)
+						end
+					end
+				end
+				n = n + 1
+			end
+
+			if n > #readable then
+				LOGF("ITB MemProbe: %d window(s) of %d byte(s) read behind "
+					.. "pointers, %d state hit(s)", #readable, WINDOW, #hits)
+				done(hits)
+				return
+			end
+			modApi:scheduleHook(STEP_MS, function() pcall(step) end)
+		end
+		step()
+	end
+
+	local function check()
+		local upto = math.min(i + CHECK_CHUNK - 1, #words)
+		while i <= upto do
+			local c = words[i]
+			local canRead = true
+			pcall(function()
+				if dll.debug.isAddrNotPointer ~= nil then
+					canRead = not dll.debug.isAddrNotPointer(c.v, WINDOW)
+				end
+			end)
+			if canRead and #readable < MAX_WINDOWS then
+				readable[#readable + 1] = c
+			end
+			i = i + 1
+		end
+
+		if i > #words then
+			LOGF("ITB MemProbe: %d of them can be read%s - reading %d byte(s) "
+				.. "at each and searching for the states",
+				#readable,
+				(#readable >= MAX_WINDOWS) and " (capped)" or "", WINDOW)
+			if #readable == 0 then
+				done(hits)
+				return
+			end
+			sweep()
+			return
+		end
+		modApi:scheduleHook(STEP_MS, function() pcall(check) end)
+	end
+
+	check()
+end
+
 -- ---------------------------------------------------------------- report
 
 local function finish(found, restore)
 	if restore ~= nil then pcall(restore) end
 	P.busy = false
 
-	local states = #found.states > 0
+	local inside = #found.states > 0
+	local behind = #found.behind > 0
+	local states = inside or behind
 	local names  = (#found.inline + #found.pointed) > 0
 
 	local verdict
 	if states and names then
-		verdict = "The region table is inside the Game object, names and all. "
-			.. "The island map can be read without waiting for a save."
-	elseif states then
+		verdict = "The region table is in reach, names and all. The island "
+			.. "map can be read without waiting for a save."
+	elseif inside then
 		verdict = "The eight region states are inside the Game object, but "
 			.. "none of the names. States can come live; names still wait "
 			.. "for the save."
+	elseif behind then
+		verdict = "The eight region states are at the far end of a pointer "
+			.. "the Game object holds, so they are in reach. The names were "
+			.. "not found."
 	elseif names then
-		verdict = "The region names are inside the Game object, but the "
-			.. "states were not found. Names can come live."
+		verdict = "The region names are in reach, but the states were not "
+			.. "found. Names can come live."
 	else
-		verdict = "Neither the states nor the names are inside the Game "
-			.. "object. Memedit cannot reach the regions as it stands."
+		verdict = "The regions are neither inside the Game object nor behind "
+			.. "any pointer it holds. Memedit cannot reach them as it stands."
 	end
 
-	LOGF("ITB MemProbe: ==== %d state hit(s), %d name(s) written inside, "
-		.. "%d name(s) pointed at ====",
-		#found.states, #found.inline, #found.pointed)
+	LOGF("ITB MemProbe: ==== %d state hit(s) inside, %d behind a pointer, "
+		.. "%d name(s) written inside, %d name(s) pointed at ====",
+		#found.states, #found.behind, #found.inline, #found.pointed)
 	LOGF("ITB MemProbe: %s", verdict)
 
 	P.lastRun = verdict
@@ -471,8 +655,8 @@ function ITBMemProbe.run()
 	LOG("ITB MemProbe: ==== is the region table inside the Game object? ====")
 	LOGF("ITB MemProbe: searching for states %s and the name(s) %s",
 		table.concat(truth.states, ","), table.concat(truth.names, ", "))
-	ITBSpeech.say("Memory probe started. It takes a few seconds and the game "
-		.. "may stutter.", false)
+	ITBSpeech.say("Memory probe started. It takes up to a minute and the "
+		.. "game will stutter. Wait for it to speak again.", false)
 
 	local size = GAME_SIZE_FALLBACK
 	pcall(function()
@@ -483,7 +667,7 @@ function ITBMemProbe.run()
 		if n ~= nil and n > 0 then size = n end
 	end)
 
-	local found = { states = {}, inline = {}, pointed = {} }
+	local found = { states = {}, behind = {}, inline = {}, pointed = {} }
 
 	readGame(dll, size, function(bytes, why, base)
 		if bytes == nil then
@@ -497,16 +681,30 @@ function ITBMemProbe.run()
 
 		found.inline = findNamesInline(bytes, truth.names)
 
+		--[[
+			Inside the object first, then the far end of its pointers.
+			The pointer passes are the expensive ones, so they run last
+			and only once the cheap searches are done.
+		--]]
 		findStates(bytes, truth.states, function(stateHits)
 			found.states = stateHits
+
+			local function behindPass()
+				findStatesByPointer(dll, bytes, truth.names, truth.states,
+					function(behindHits)
+						found.behind = behindHits
+						finish(found, restore)
+					end)
+			end
+
 			if #truth.names == 0 then
-				finish(found, restore)
+				behindPass()
 				return
 			end
 			findNamesByPointer(dll, bytes, base, truth.names,
 				function(pointerHits)
 					found.pointed = pointerHits
-					finish(found, restore)
+					behindPass()
 				end)
 		end)
 	end)

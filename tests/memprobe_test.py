@@ -62,7 +62,8 @@ check("every state it reports comes from a stride it names",
 def harness():
     """The probe's constants and its two searches, as shipped."""
     start = src.index("-- memedit's own cap")
-    end = src.index("--[[\n\tNames the Game object points AT")
+    end = src.index("-- ------------------------------"
+                     "---------------------------------- report")
     slice_ = src[start:end]
     L = lua51.LuaRuntime(unpack_returned_tuples=True)
     L.execute("""
@@ -78,6 +79,8 @@ def harness():
         local P = ITBMemProbe
 %s
         STRIDES, FIND_STATES, FIND_INLINE = strides, findStates, findNamesInline
+        IN_BLOCK, FIND_BEHIND = statesInBlock, findStatesByPointer
+        WINDOW_SIZE = WINDOW
     """ % slice_)
     return L, L.globals()
 
@@ -152,6 +155,97 @@ hits, _ = find_states(plant([0] * 8, 50, 1, size=512, filler=b"\x00"),
                       states=[0] * 8)
 check("eight zeroes in a sea of zeroes still report every start",
       len(hits) > 0, repr(hits[:3]))
+
+print("memprobe_test: the small-block search agrees with the big one")
+
+
+def in_block(blob, states=None):
+    out = g.IN_BLOCK(blob, L.table_from(states or STATES))
+    return sorted((e.offset, e.stride) for e in out.values())
+
+
+for off, stride in ((100, 1), (256, 4), (600, 48)):
+    blob = plant(STATES, off, stride)
+    big, _ = find_states(blob)
+    check("both searches find the array at offset %d stride %d"
+          % (off, stride),
+          (off, stride) in in_block(blob) and (off, stride) in big,
+          repr((in_block(blob), big)))
+
+blob = plant(STATES, 100, 7)
+check("and both refuse a stride that is not tried",
+      in_block(blob) == [] and find_states(blob)[0] == [], repr(blob[:8]))
+
+print("memprobe_test: the far end of a pointer")
+
+ADDR = 0x200000
+
+
+def behind(words, memory, readable=True):
+    """The shipped pointer pass, against a planted block at ADDR."""
+    L.execute("logged = {}")
+    g.MEMORY = L.table_from({a: b for a, b in memory.items()})
+    g.READABLE = readable
+    L.execute("""
+        FAKE = { debug = {
+            getAddrByte = function(addr) return MEMORY[addr] end,
+            isAddrNotPointer = function(addr, size)
+                if not READABLE then return true end
+                return MEMORY[addr] == nil
+            end,
+        } }
+    """)
+    hits = []
+    g.FIND_BEHIND(g.FAKE, words, L.table_from(["Old Earth Park"]),
+                  L.table_from(STATES),
+                  lambda h: hits.append([(e.fromOffset, e.addr, e.offset,
+                                          e.stride) for e in h.values()]))
+    return (hits[0] if hits else []), list(g.logged.values())
+
+
+def block_at(addr, blob):
+    return {addr + i: blob[i] for i in range(len(blob))}
+
+
+def word(addr):
+    return bytes([addr & 0xFF, (addr >> 8) & 0xFF,
+                  (addr >> 16) & 0xFF, (addr >> 24) & 0xFF])
+
+
+WIN = int(g.WINDOW_SIZE)
+inner = bytearray(b"\x77" * WIN)
+for k, v in enumerate(STATES):
+    inner[100 + k * 4] = v
+inner[600:600 + 14] = b"Old Earth Park"
+
+hits, logged = behind(word(ADDR) + b"\x00" * 60, block_at(ADDR, bytes(inner)))
+check("an array behind a pointer is found",
+      hits == [(0, ADDR, 100, 4)], repr(hits))
+check("...and the log names the pointer's offset and the address",
+      any("far end of the pointer held at offset 0" in s for s in logged),
+      repr(logged))
+check("...and a name in the same block is reported too",
+      any("Old Earth Park" in s and "byte(s) into the block" in s
+          for s in logged), repr(logged))
+
+empty = bytearray(b"\x77" * WIN)
+hits, logged = behind(word(ADDR) + b"\x00" * 60, block_at(ADDR, bytes(empty)))
+check("a readable block with nothing in it reports nothing", hits == [],
+      repr(hits))
+check("...but says how many windows it read",
+      any("window(s) of %d byte(s) read" % WIN in s for s in logged),
+      repr(logged))
+
+hits, logged = behind(word(ADDR) + b"\x00" * 60,
+                      block_at(ADDR, bytes(inner)), readable=False)
+check("an address memedit will not read is never read", hits == [],
+      repr(hits))
+check("...and the log says none could be read",
+      any("0 of them can be read" in s for s in logged), repr(logged))
+
+hits, logged = behind(b"\x05\x00\x00\x00" * 16, {})
+check("words too small to be an address are not followed", hits == [],
+      repr(logged))
 
 print("memprobe_test: finding the names")
 
