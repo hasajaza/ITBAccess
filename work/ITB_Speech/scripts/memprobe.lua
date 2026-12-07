@@ -866,10 +866,11 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 
 	local n, anyFound = 1, false
 	local bestHave, bestStructs, foundState = 0, 0, false
+	local bestLua = 0
 
 	local function nextAnchor()
 		if n > #picked then
-			done(anyFound, bestHave, bestStructs, foundState)
+			done(anyFound, bestHave, bestStructs, foundState, bestLua)
 			return
 		end
 		local a = picked[n]
@@ -1019,6 +1020,41 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				right, the name is a field and the struct around it
 				starts a fixed distance before it.
 			--]]
+			--[[
+				2.13.41: Lua's own string table, which is what all of
+				this has been finding.
+
+				His 18:19 dump settled it. Every name sat in a 40-byte
+				slot with its length in the four bytes immediately
+				before the characters, and its neighbours were
+				"current_squad", "Squad_Mist_1", "Myra Kirby",
+				"quest_tracker", "iKillCount", "iUndoPower",
+				"primary_damaged", "Mission1", "Mission4". That is the
+				table of interned strings inside Lua: a Lua 5.1 string
+				is a 16-byte header - next, type, mark, reserved, hash,
+				length - and then the characters.
+
+				So these are the strings RegionData itself holds, which
+				the mod can already read in Lua. They are not the
+				game's region structs, there is no state near them, and
+				a probe that reports them as a find is lying. It now
+				says what they are.
+			--]]
+			local luaStrings = 0
+			for _, r in ipairs(truth.named) do
+				local p = at[r.index]
+				if p ~= nil and intAt(p - 4) == #r.name then
+					luaStrings = luaStrings + 1
+				end
+			end
+			if luaStrings >= 6 then
+				LOGF("ITB MemProbe: DIG - %d of these are Lua's own interned "
+					.. "strings: the four bytes before the characters hold "
+					.. "the length, which is a Lua string header, not a "
+					.. "region. This stretch is Lua's string table and "
+					.. "holds no state", luaStrings)
+			end
+
 			local sigOk = 0
 			for _, r in ipairs(truth.named) do
 				local p = at[r.index]
@@ -1040,6 +1076,7 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 			LOGF("ITB MemProbe: DIG - %d of %d position(s) carry a "
 				.. "std::string's own length and capacity", sigOk, have)
 			if sigOk > bestStructs then bestStructs = sigOk end
+			if luaStrings > bestLua then bestLua = luaStrings end
 
 			--[[
 				2.13.40: the bytes themselves.
@@ -1274,6 +1311,190 @@ function ITBMemProbe.control(bytes)
 	return true
 end
 
+--[[
+	2.13.41: stop searching, start asking.
+
+	Three builds of searching found nothing but Lua's own strings, and
+	for a good reason: the Game object memedit hands over does not own
+	the island's regions, so no amount of looking inside it will turn
+	them up.
+
+	But the game does hand Lua two things that ARE C++ objects of its
+	own, and the island map has been logging both of them for weeks:
+
+	    RegionInfo island_0_0 { type=userdata }
+	    region2.player could not be read: No such operator defined
+
+	Region_Data["island_I_R"] is built by RegionInfo() - a C++ object
+	per region - and RegionData.regionN.player is a userdata with no
+	Lua interface at all. memedit's getObjAddr takes exactly that kind
+	of object: it is how the probe found the Game object in the first
+	place.
+
+	So this pass asks memedit where each of them lives, reads the first
+	bytes of each, and tests every offset in that stretch for the
+	region's own state. Eight objects of the same type, each holding
+	its own state at the same offset, is the answer. Nothing found is
+	the end of the road, and that is worth knowing too.
+--]]
+local OBJ_BYTES = 256
+
+local function askForObjects(dll, truth, done)
+	local island = 0
+	pcall(function()
+		local rd = rawget(_G, "RegionData")
+		local n = type(rd) == "table" and tonumber(rd.island) or nil
+		if n ~= nil then island = n end
+	end)
+
+	--[[
+		Every region-owned object the mod can already put its hands on,
+		named so the log says which is which.
+	--]]
+	local wanted = {}
+	for _, r in ipairs(truth.named) do
+		local function add(what, obj)
+			if obj == nil then return end
+			local t = type(obj)
+			if t ~= "userdata" and t ~= "table" then return end
+			wanted[#wanted + 1] = {
+				index = r.index, state = r.state, obj = obj,
+				what = string.format("the %s of region %d", what,
+					r.index),
+				kind = what,
+			}
+		end
+		pcall(function()
+			local reg = rawget(_G, "Region_Data")
+			if type(reg) == "table" then
+				add("RegionInfo", reg[string.format("island_%d_%d",
+					island, r.index)])
+			end
+		end)
+		pcall(function()
+			local rd = rawget(_G, "RegionData")
+			local row = type(rd) == "table"
+				and rd[string.format("region%d", r.index)] or nil
+			if type(row) == "table" then
+				add("player object", rawget(row, "player"))
+				add("region row", row)
+			end
+		end)
+	end
+
+	LOGF("ITB MemProbe: ASK - %d region object(s) the mod can already "
+		.. "reach, on island %d", #wanted, island)
+
+	if #wanted == 0 then
+		LOG("ITB MemProbe: ASK - the game is handing Lua no region object "
+			.. "at all right now, so there is nothing to ask about")
+		done(0, nil)
+		return
+	end
+
+	--[[
+		An address for each, from memedit, and then its bytes. Reading
+		goes through the guarded reader, so an object memedit misjudges
+		costs a hole in the log and not the game.
+	--]]
+	local i, found, bytesOf = 1, {}, {}
+
+	local function nextOne()
+		if i > #wanted then
+			--[[
+				One offset that holds every region's own state. The
+				objects are identified, not guessed at, so every one of
+				them has to agree - there is no coincidence to allow
+				for here.
+			--]]
+			local byKind = {}
+			for _, e in ipairs(found) do
+				byKind[e.kind] = byKind[e.kind] or {}
+				byKind[e.kind][e.index] = e
+			end
+
+			local where = nil
+			for kind, set in pairs(byKind) do
+				local n = 0
+				for _ in pairs(set) do n = n + 1 end
+				if n >= 6 then
+					for off = 0, OBJ_BYTES - 4 do
+						for _, how in ipairs({ { "a byte", 1 },
+							{ "a four-byte number", 4 } }) do
+							local label, width = how[1], how[2]
+							local all, seen = true, 0
+							for _, e in pairs(set) do
+								local b = bytesOf[e.addr]
+								local v = nil
+								if b ~= nil and off + width <= #b then
+									if width == 1 then
+										v = string.byte(b, off + 1)
+									else
+										local b1, b2, b3, b4 =
+											string.byte(b, off + 1, off + 4)
+										v = b1 + b2 * 256 + b3 * 65536
+											+ b4 * 16777216
+									end
+								end
+								seen = seen + 1
+								if v ~= e.state then all = false break end
+							end
+							if all and seen >= 6 then
+								where = string.format("%s %d byte(s) into "
+									.. "the %s", label, off, kind)
+								LOGF("ITB MemProbe: ASK - THE STATE IS %s: "
+									.. "all %d of them hold their own state "
+									.. "there", where, seen)
+							end
+						end
+					end
+				end
+			end
+
+			if where == nil then
+				LOGF("ITB MemProbe: ASK - no offset in the first %d byte(s) "
+					.. "of any of these objects holds every region's own "
+					.. "state", OBJ_BYTES)
+			end
+			done(#found, where)
+			return
+		end
+
+		local e = wanted[i]
+		i = i + 1
+
+		local addr = nil
+		pcall(function() addr = dll.debug.getObjAddr(e.obj) end)
+		if type(addr) ~= "number" or addr <= 0x10000 then
+			LOGF("ITB MemProbe: ASK   %s - memedit cannot say where it is",
+				e.what)
+			nextOne()
+			return
+		end
+
+		readSpan(dll, addr, OBJ_BYTES, function(block, holes)
+			LOGF("ITB MemProbe: ASK   %s is at 0x%x, %d byte(s) unreadable",
+				e.what, addr, holes)
+			if holes >= OBJ_BYTES then
+				nextOne()
+				return
+			end
+			e.addr = addr
+			bytesOf[addr] = block
+			found[#found + 1] = e
+			local out = {}
+			for k = 1, #block do
+				out[#out + 1] = string.format("%02x", string.byte(block, k))
+			end
+			LOGF("ITB MemProbe: ASK   %s, state %d, bytes: %s", e.what,
+				e.state, table.concat(out))
+			nextOne()
+		end)
+	end
+
+	nextOne()
+end
+
 -- ---------------------------------------------------------------- report
 
 local function finish(found, restore)
@@ -1298,18 +1519,26 @@ local function finish(found, restore)
 	end
 
 	local verdict
-	if found.laidOut and found.stateFound then
+	if found.objectState ~= nil then
+		verdict = "Found it, and not by searching: the state sits at "
+			.. found.objectState .. ", in an object the game already hands "
+			.. "to Lua. Every region holds its own state there."
+	elseif found.laidOut and found.stateFound then
 		verdict = string.format("Found it. %d of the eight regions sit "
 			.. "together in one stretch of memory, and every one of them "
 			.. "holds its own state at the same distance from its name. "
 			.. "The log says where.", found.namesInSpan)
+	elseif found.laidOut and found.luaStrings >= 6 then
+		verdict = "The names found in memory are Lua's own interned "
+			.. "strings, which the mod can already read without memedit. "
+			.. "They are not the game's region data and no state sits near "
+			.. "them."
 	elseif found.laidOut then
 		verdict = string.format("%d of the eight regions sit together in "
 			.. "one stretch of memory, %d of them with a std::string's own "
-			.. "length and capacity beside the name, so these are fields "
-			.. "of the regions themselves and not loose copies. The state "
-			.. "is not at any fixed distance from the name, so the log now "
-			.. "carries the raw bytes around each one.",
+			.. "length and capacity beside the name. The state is not at "
+			.. "any fixed distance from the name; the log carries the raw "
+			.. "bytes around each one.",
 			found.namesInSpan, found.structs)
 	elseif states and names then
 		verdict = "The region table is in reach, names and all. The island "
@@ -1333,11 +1562,11 @@ local function finish(found, restore)
 	LOGF("ITB MemProbe: ==== control %s: %d state hit(s) inside, %d behind "
 		.. "a pointer, %d name(s) written inside, %d name(s) pointed at, "
 		.. "%d name(s) in a block behind a pointer, %d in an eight-element "
-		.. "vector ====",
+		.. "vector, %d region object(s) asked about ====",
 		(found.control == true) and "passed"
 			or (found.control == false) and "FAILED" or "did not run",
 		#found.states, #found.behind, #found.inline, #found.pointed,
-		found.namesBehind, found.vectorNames)
+		found.namesBehind, found.vectorNames, found.objects)
 	LOGF("ITB MemProbe: %s%s", prefix, verdict)
 
 	P.lastRun = prefix .. verdict
@@ -1387,6 +1616,7 @@ function ITBMemProbe.run()
 		states = {}, behind = {}, inline = {}, pointed = {},
 		namesBehind = 0, control = nil, laidOut = false,
 		namesInSpan = 0, structs = 0, stateFound = false, vectorNames = 0,
+		luaStrings = 0, objects = 0, objectState = nil,
 	}
 
 	readGame(dll, size, function(bytes, why, base)
@@ -1408,6 +1638,10 @@ function ITBMemProbe.run()
 
 		found.inline = findNamesInline(bytes, truth.names)
 
+		askForObjects(dll, truth, function(objects, where)
+		found.objects = tonumber(objects) or 0
+		found.objectState = where
+
 		--[[
 			Inside the object first, then the far end of its pointers.
 			The pointer passes are the expensive ones, so they run last
@@ -1428,11 +1662,12 @@ function ITBMemProbe.run()
 							return
 						end
 						ITBMemProbe.dig(dll, truth, anchors,
-							function(laidOut, have, structs, stateFound)
+							function(laidOut, have, structs, stateFound, lua)
 								found.laidOut = laidOut
 								found.namesInSpan = tonumber(have) or 0
 								found.structs = tonumber(structs) or 0
 								found.stateFound = stateFound == true
+								found.luaStrings = tonumber(lua) or 0
 								finish(found, restore)
 							end)
 					end)
@@ -1447,6 +1682,7 @@ function ITBMemProbe.run()
 					found.pointed = pointerHits
 					behindPass()
 				end)
+		end)
 		end)
 		end)
 	end)
