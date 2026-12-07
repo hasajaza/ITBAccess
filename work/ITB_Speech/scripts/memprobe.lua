@@ -1594,7 +1594,39 @@ end
 	how grid defence was found, and it does not care whether the save is
 	fresh.
 --]]
-local MECH_BYTES = 256
+--[[
+	2.13.44: HOW MUCH OF A PAWN TO READ.
+
+	2.13.43 read 256 bytes and that was not enough. His 18:44 log gave
+	three real Pawn objects, and in those 256 bytes:
+
+	    +72    0, 1, 2            the pawn's own id, and its owner
+	    +68    1                  its team, the same for all three
+	    +148   "PunchMech",       the mech type, a std::string written
+	           "TankMech",        in place, with 3 in the four bytes
+	           "ArtiMech"         before it
+	    +196   22    +200  31     the same for all three
+	    +4,+8,+12,+104,+108,+180  pointers, different for each mech
+
+	but health - 3, 3 and 2 in the save record - was nowhere in them.
+	So the Pawn is longer than 256 bytes and the interesting fields are
+	past the end of what was read. memedit's own calibration carries the
+	size of a pawn; if it is not there, 1024 is read instead.
+--]]
+local MECH_FALLBACK = 1024
+
+local function pawnSize()
+	local n = nil
+	pcall(function()
+		local me = rawget(_G, "memedit")
+		local out = me and me.scanner and me.scanner.output
+		local vital = type(out) == "table" and out.vital or nil
+		if type(vital) ~= "table" then return end
+		n = tonumber(vital.size_pawn) or tonumber(vital.size_Pawn)
+	end)
+	if n ~= nil and n > 0 and n <= 65535 then return n, true end
+	return MECH_FALLBACK, false
+end
 
 --[[
 	Everything on this screen that could be a C++ mech, in the order of
@@ -1677,6 +1709,280 @@ local function logSavedRecords()
 	end
 end
 
+--[[
+	2.13.44: THE FIELDS WE ALREADY KNOW, WHICH IS WHAT MAKES THIS A
+	CALIBRATION RATHER THAN A GUESS.
+
+	The save record gives each mech's health, maximum health, id, owner,
+	team and kills. If one offset in the Pawn holds every mech's own
+	value for a field, that offset IS the field - the same reasoning as
+	the control that stood behind the island runs, and stronger here,
+	because the objects are identified rather than searched for.
+
+	A field whose three values are all equal proves little on its own,
+	so it is reported as weak. A field whose values differ and still
+	lines up at one offset is the real thing.
+--]]
+local MECH_FIELDS = { "health", "max_health", "id", "iOwner", "iTeamId",
+	"iKills" }
+
+local function knownPerMech()
+	local known = {}
+	for i = 0, 2 do
+		pcall(function()
+			local sd = rawget(_G, "SquadData")
+			local row = type(sd) == "table"
+				and sd[string.format("pawn%d", i)] or nil
+			if type(row) ~= "table" then return end
+			local one = {}
+			for _, f in ipairs(MECH_FIELDS) do
+				local v = rawget(row, f)
+				if type(v) == "number" then one[f] = v end
+			end
+			one.typeName = (type(rawget(row, "type")) == "string")
+				and rawget(row, "type") or nil
+			known[i] = one
+		end)
+	end
+	return known
+end
+
+--[[
+	One offset that holds every mech's own value for a field. Needs all
+	the mechs that have the field, and says when their values were all
+	the same anyway.
+--]]
+local function calibrate(bytesOf, known)
+	local function intAt(by, off)
+		if by == nil or off < 0 or off + 4 > #by then return nil end
+		local b1, b2, b3, b4 = string.byte(by, off + 1, off + 4)
+		return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+	end
+	local function byteAt(by, off)
+		if by == nil or off < 0 or off >= #by then return nil end
+		return string.byte(by, off + 1)
+	end
+
+	local shortest = nil
+	for _, by in pairs(bytesOf) do
+		if shortest == nil or #by < shortest then shortest = #by end
+	end
+	if shortest == nil then return 0 end
+
+	local found = 0
+	for _, field in ipairs(MECH_FIELDS) do
+		local want, n, distinct = {}, 0, {}
+		for i, one in pairs(known) do
+			if one[field] ~= nil and bytesOf[i] ~= nil then
+				want[i] = one[field]
+				distinct[one[field]] = true
+				n = n + 1
+			end
+		end
+		local kinds = 0
+		for _ in pairs(distinct) do kinds = kinds + 1 end
+		if n < 2 then
+			LOGF("ITB MemProbe: MECH   %s is known for fewer than two "
+				.. "mechs, so it cannot be placed", field)
+		else
+			local hits = {}
+			for _, how in ipairs({ { "a byte", byteAt },
+				{ "a four-byte number", intAt } }) do
+				local label, read = how[1], how[2]
+				for off = 0, shortest - 1 do
+					local all = true
+					for i, v in pairs(want) do
+						if read(bytesOf[i], off) ~= v then
+							all = false
+							break
+						end
+					end
+					if all and #hits < 12 then
+						hits[#hits + 1] = string.format("%s at +%d", label,
+							off)
+					end
+				end
+			end
+			if #hits == 0 then
+				LOGF("ITB MemProbe: MECH   %s (%s) is at no single offset "
+					.. "in the first %d byte(s)", field,
+					table.concat((function()
+						local t = {}
+						for i = 0, 2 do
+							t[#t + 1] = (want[i] == nil) and "-"
+								or tostring(want[i])
+						end
+						return t
+					end)(), "/"), shortest)
+			else
+				found = found + 1
+				LOGF("ITB MemProbe: MECH   %s (%s) sits at %s%s", field,
+					table.concat((function()
+						local t = {}
+						for i = 0, 2 do
+							t[#t + 1] = (want[i] == nil) and "-"
+								or tostring(want[i])
+						end
+						return t
+					end)(), "/"),
+					table.concat(hits, ", "),
+					(kinds < 2)
+						and "  (every mech has the same value, so this is "
+							.. "weak on its own)"
+						or "  (the values differ, so this is the field)")
+			end
+		end
+	end
+
+	--[[
+		And the map that let the first dump be read by hand: which
+		four-byte words differ across the three mechs and which agree.
+		A field that differs is per-mech; one that agrees is the class
+		or the game.
+	--]]
+	local differ, agree = {}, {}
+	for off = 0, shortest - 4, 4 do
+		local seen, vals = 0, {}
+		for i = 0, 2 do
+			local v = intAt(bytesOf[i], off)
+			if v ~= nil then
+				seen = seen + 1
+				vals[#vals + 1] = v
+			end
+		end
+		if seen == 3 then
+			if vals[1] == vals[2] and vals[2] == vals[3] then
+				if vals[1] < 1000 and #agree < 60 then
+					agree[#agree + 1] = string.format("+%d=%d", off, vals[1])
+				end
+			elseif #differ < 60 then
+				differ[#differ + 1] = string.format("+%d", off)
+			end
+		end
+	end
+	LOGF("ITB MemProbe: MECH   word(s) that differ per mech: %s",
+		table.concat(differ, " "):sub(1, 700))
+	LOGF("ITB MemProbe: MECH   small word(s) the same in all three: %s",
+		table.concat(agree, " "):sub(1, 700))
+
+	return found
+end
+
+--[[
+	2.13.44: THE PILOT, WHICH IS THE OTHER HALF OF WHAT HE ASKED FOR.
+
+	The save record keeps the pilot as a Lua table, so there is no
+	userdata to place. But a C++ Pawn owns its pilot, and his 18:44
+	dump holds pointer-shaped words at +4, +8, +12, +104, +108 and +180
+	that are different for every mech - which is what a pointer to a
+	per-mech object looks like.
+
+	So each of those is followed and what comes back is searched for
+	what the screen already told us about the pilot: the id
+	(Pilot_Original), the name (Ralph Karlsson) and the experience (5,
+	with 50 to the next level). A hit names the pilot object and the
+	offset of the field in one go.
+--]]
+local PILOT_WINDOW = 512
+
+local function pilotFacts()
+	local facts = { strings = {}, numbers = {} }
+	for i = 0, 2 do
+		pcall(function()
+			local sd = rawget(_G, "SquadData")
+			local row = type(sd) == "table"
+				and sd[string.format("pawn%d", i)] or nil
+			local pilot = (type(row) == "table")
+				and rawget(row, "pilot") or nil
+			if type(pilot) ~= "table" then return end
+			--[[
+				2.13.44: when all three pilots carry the same value -
+				three fresh pilots all have id Pilot_Original - naming
+				one mech's record would be a guess about which one the
+				memory belongs to. So a value seen in more than one
+				record is labelled without a mech number.
+			--]]
+			local function note(into, v, k)
+				local label = string.format("pawn%d.pilot.%s", i,
+					tostring(k))
+				if into[v] ~= nil and into[v] ~= label then
+					into[v] = string.format("pilot.%s", tostring(k))
+				else
+					into[v] = label
+				end
+			end
+			for k, v in pairs(pilot) do
+				if type(v) == "string" and #v >= 4 and #v < 40 then
+					note(facts.strings, v, k)
+				elseif type(v) == "number" and v > 0 then
+					note(facts.numbers, v, k)
+				end
+			end
+		end)
+	end
+	return facts
+end
+
+local function followPawnPointers(dll, bytesOf, facts, done)
+	local wanted = {}
+	for i, by in pairs(bytesOf) do
+		local upto = math.min(#by, 256)
+		for off = 0, upto - 4, 4 do
+			local b1, b2, b3, b4 = string.byte(by, off + 1, off + 4)
+			local v = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+			if v > 0x00010000 and v < 0x7FFFFFFF then
+				wanted[#wanted + 1] = { mech = i, off = off, addr = v }
+			end
+		end
+	end
+
+	local anyString = next(facts.strings) ~= nil
+	LOGF("ITB MemProbe: PILOT - following %d pointer-shaped word(s) from "
+		.. "the three Pawns, looking for %s",
+		#wanted,
+		anyString and "what the screen says about the pilot"
+			or "anything the pilot record names")
+
+	if #wanted == 0 or not anyString then
+		done(0)
+		return
+	end
+
+	local i, hits = 1, 0
+
+	local function step()
+		if i > #wanted then
+			if hits == 0 then
+				LOG("ITB MemProbe: PILOT - nothing behind those pointers "
+					.. "names the pilot")
+			end
+			done(hits)
+			return
+		end
+		local c = wanted[i]
+		i = i + 1
+
+		readSpan(dll, c.addr, PILOT_WINDOW, function(block, holes)
+			if holes >= PILOT_WINDOW then
+				step()
+				return
+			end
+			for str, where in pairs(facts.strings) do
+				local at = string.find(block, str, 1, true)
+				if at ~= nil then
+					hits = hits + 1
+					LOGF("ITB MemProbe: PILOT   mech %d, the pointer at +%d "
+						.. "leads to 0x%x, and %q (%s) is %d byte(s) into "
+						.. "it", c.mech, c.off, c.addr, str, where, at - 1)
+				end
+			end
+			step()
+		end)
+	end
+
+	step()
+end
+
 function ITBMemProbe.mech()
 	if P.busy then
 		ITBSpeech.say("The memory probe is already running.", false)
@@ -1698,8 +2004,14 @@ function ITBMemProbe.mech()
 	LOG("ITB MemProbe: ==== does the game hand Lua a mech on this screen? ====")
 	logSavedRecords()
 
+	local size, fromMemedit = pawnSize()
+	LOGF("ITB MemProbe: MECH - reading %d byte(s) of each mech, %s", size,
+		fromMemedit and "the size memedit has stored for a pawn"
+			or "because memedit has no pawn size stored")
+
 	local list = mechCandidates()
 	local placed, moved, userdatas = 0, 0, 0
+	local bytesOf, fieldsFound, pilotHits = {}, 0, 0
 	for _, c in ipairs(list) do
 		if c.kind == "userdata" then userdatas = userdatas + 1 end
 	end
@@ -1729,6 +2041,14 @@ function ITBMemProbe.mech()
 		elseif again then
 			said = string.format("%d mech object(s) read, and nothing in "
 				.. "them changed since the last press.", placed)
+		elseif fieldsFound > 0 then
+			said = string.format("%d mech object(s) read, and %d field the "
+				.. "game already tells us lines up at one offset in all of "
+				.. "them%s. Now change something - install a core, spend a "
+				.. "pip, swap a pilot - and press again.", placed,
+				fieldsFound,
+				(pilotHits > 0) and ", and the pilot was found behind one "
+					.. "of their pointers" or "")
 		else
 			said = string.format("%d mech object(s) read and written down. "
 				.. "Now change something - install a core, spend a pip, "
@@ -1736,8 +2056,9 @@ function ITBMemProbe.mech()
 		end
 
 		LOGF("ITB MemProbe: ==== MECH: %d candidate(s), %d userdata, %d "
-			.. "placed, %d byte(s) changed ====", #list, userdatas, placed,
-			moved)
+			.. "placed, %d byte(s) changed, %d known field(s) placed, %d "
+			.. "pilot hit(s) ====", #list, userdatas, placed, moved,
+			fieldsFound, pilotHits)
 		LOGF("ITB MemProbe: %s", said)
 		P.lastRun = said
 		ITBSpeech.say(said, false)
@@ -1745,7 +2066,18 @@ function ITBMemProbe.mech()
 
 	local function nextOne()
 		if i > #list then
-			finishMech()
+			local n = 0
+			for _ in pairs(bytesOf) do n = n + 1 end
+			if n < 2 then
+				finishMech()
+				return
+			end
+			fieldsFound = calibrate(bytesOf, knownPerMech())
+			followPawnPointers(dll, bytesOf, pilotFacts(),
+				function(found)
+					pilotHits = tonumber(found) or 0
+					finishMech()
+				end)
 			return
 		end
 		local c = list[i]
@@ -1767,8 +2099,8 @@ function ITBMemProbe.mech()
 			return
 		end
 
-		readSpan(dll, addr, MECH_BYTES, function(bytes, holes)
-			if holes >= MECH_BYTES then
+		readSpan(dll, addr, size, function(bytes, holes)
+			if holes >= size then
 				LOGF("ITB MemProbe: MECH   %s is at 0x%x, and none of it "
 					.. "could be read", c.what, addr)
 				nextOne()
@@ -1814,6 +2146,8 @@ function ITBMemProbe.mech()
 			end
 
 			P.mechSnap[addr] = { bytes = bytes, what = c.what }
+			local which = tonumber(string.match(c.what, "GetPawn%((%d)%)"))
+			if which ~= nil then bytesOf[which] = bytes end
 			nextOne()
 		end)
 	end
