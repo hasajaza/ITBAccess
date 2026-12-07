@@ -633,6 +633,12 @@ end
 local SPAN_BEFORE = 16384
 local SPAN_AFTER  = 32768
 local FIELD_RANGE = 2048
+--[[
+	2.13.40: how much of the memory around each name goes into the log.
+	Enough to carry the whole struct either side of the name field.
+--]]
+local DUMP_BEFORE = 64
+local DUMP_AFTER = 112
 local MAX_ANCHORS = 3
 
 --[[
@@ -718,6 +724,120 @@ local function readSpan(dll, from, len, done)
 	step()
 end
 
+--[[
+	2.13.40: an array the Game object owns.
+
+	A std::vector is three pointers in a row: where its elements begin,
+	where they end, and where the room for them ends. His 18:05 log held
+	three in a row at Game offsets 504, 508 and 512 - 0x1bd0fe48,
+	0x1bd0fe68 and 0x1bd0fe6c. The middle one is 32 bytes past the first,
+	which is exactly eight elements of four bytes, and the island has
+	exactly eight regions.
+
+	So every such triple is written down, and an eight-element one has
+	its elements read and followed, because that is what a vector of
+	eight region pointers would look like from outside.
+--]]
+local VEC_MAX_ELEMENTS = 64
+local VEC_MAX_TRIPLES = 40
+
+local function findVectorTriples(dll, bytes, names, done)
+	local size = #bytes
+	local words = {}
+	for at = 1, size - 3, 4 do
+		local b1, b2, b3, b4 = string.byte(bytes, at, at + 3)
+		words[#words + 1] = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+	end
+
+	local function plausible(v)
+		return v ~= nil and v > 0x00010000 and v < 0x7FFFFFFF
+	end
+
+	local triples = {}
+	for i = 1, #words - 2 do
+		local a, b, c = words[i], words[i + 1], words[i + 2]
+		if plausible(a) and plausible(b) and plausible(c)
+			and b >= a and c >= b
+			and (b - a) % 4 == 0
+			and (b - a) >= 4
+			and (b - a) <= VEC_MAX_ELEMENTS * 4
+			and (c - b) <= VEC_MAX_ELEMENTS * 4
+			and #triples < VEC_MAX_TRIPLES then
+			triples[#triples + 1] = {
+				offset = (i - 1) * 4, begins = a, ends = b, cap = c,
+				count = (b - a) / 4,
+			}
+		end
+	end
+
+	LOGF("ITB MemProbe: VECTOR - %d place(s) in the Game object hold three "
+		.. "addresses in a row that could be a vector of 1 to %d "
+		.. "four-byte elements", #triples, VEC_MAX_ELEMENTS)
+
+	local eights = {}
+	for _, t in ipairs(triples) do
+		LOGF("ITB MemProbe: VECTOR   offset %d (0x%x): begins 0x%x, ends "
+			.. "0x%x, room to 0x%x - %d element(s)%s",
+			t.offset, t.offset, t.begins, t.ends, t.cap, t.count,
+			(t.count == 8) and "  <-- eight, like the regions" or "")
+		if t.count == 8 then eights[#eights + 1] = t end
+	end
+
+	if #eights == 0 then
+		LOG("ITB MemProbe: VECTOR - none of them holds eight elements")
+		done(0)
+		return
+	end
+
+	local want = {}
+	for _, n in ipairs(names) do want[n] = true end
+
+	local n, named = 1, 0
+
+	local function nextEight()
+		if n > #eights then
+			done(named)
+			return
+		end
+		local t = eights[n]
+		n = n + 1
+
+		readSpan(dll, t.begins, 32, function(block, holes)
+			if holes >= 32 then
+				LOGF("ITB MemProbe: VECTOR   offset %d - its elements could "
+					.. "not be read", t.offset)
+				nextEight()
+				return
+			end
+			local parts = {}
+			for k = 0, 7 do
+				local b1, b2, b3, b4 = string.byte(block, k * 4 + 1,
+					k * 4 + 4)
+				local v = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+				local note = ""
+				pcall(function()
+					if not plausible(v) then return end
+					local str = dll.debug.getAddrValue(v)
+					if type(str) == "string" and #str > 0 then
+						if want[str] then
+							note = string.format(" = %q A REGION NAME", str)
+							named = named + 1
+						elseif #str < 40 then
+							note = string.format(" = %q", str)
+						end
+					end
+				end)
+				parts[#parts + 1] = string.format("[%d] 0x%x%s", k, v, note)
+			end
+			LOGF("ITB MemProbe: VECTOR   offset %d holds: %s", t.offset,
+				table.concat(parts, ", "):sub(1, 900))
+			nextEight()
+		end)
+	end
+
+	nextEight()
+end
+
 function ITBMemProbe.dig(dll, truth, anchors, done)
 	if type(anchors) ~= "table" or #anchors == 0 then
 		done(false)
@@ -745,10 +865,11 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 		SPAN_BEFORE + SPAN_AFTER)
 
 	local n, anyFound = 1, false
+	local bestHave, bestStructs, foundState = 0, 0, false
 
 	local function nextAnchor()
 		if n > #picked then
-			done(anyFound)
+			done(anyFound, bestHave, bestStructs, foundState)
 			return
 		end
 		local a = picked[n]
@@ -769,31 +890,20 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				first is as good an anchor as any as long as every
 				region is anchored the same way.
 			--]]
-			local at, missing = {}, {}
+			local at, missing, viaPointer = {}, {}, {}
+			local indexOfName = {}
+			for _, r in ipairs(truth.named) do indexOfName[r.name] = r.index end
+
 			for _, r in ipairs(truth.named) do
-				local found = string.find(span, r.name, 1, true)
-				if found ~= nil then
-					at[r.index] = found
+				local hit = string.find(span, r.name, 1, true)
+				if hit ~= nil then
+					at[r.index] = hit
 					LOGF("ITB MemProbe: DIG   region %d %q at 0x%x",
-						r.index, r.name, from + found - 1)
+						r.index, r.name, from + hit - 1)
 				else
 					missing[#missing + 1] = r.name
 				end
 			end
-
-			local have = 8 - #missing
-			if #missing > 0 then
-				LOGF("ITB MemProbe: DIG - %d of the eight names are here, %d "
-					.. "are not (%s)", have, #missing,
-					table.concat(missing, ", "):sub(1, 200))
-			else
-				LOG("ITB MemProbe: DIG - ALL EIGHT NAMES ARE IN THIS STRETCH")
-			end
-			if have < 6 then
-				nextAnchor()
-				return
-			end
-			anyFound = true
 
 			local size = #span
 			local function byteAt(i)
@@ -805,23 +915,77 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				local b1, b2, b3, b4 = string.byte(span, i, i + 3)
 				return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
 			end
+			local function le32(v)
+				return string.char(v % 256,
+					math.floor(v / 256) % 256,
+					math.floor(v / 65536) % 256,
+					math.floor(v / 16777216) % 256)
+			end
 
 			--[[
-				2.13.39: the names are not an array.
+				2.13.40: the name a struct keeps somewhere else.
+
+				Seven of his eight names are 15 characters or fewer.
+				"Renovation Complex" is 18. MSVC's std::string keeps up
+				to 15 characters inside itself and puts 16 or more in a
+				block of its own, leaving a pointer to that block where
+				the characters would have been. Both of his logs say
+				exactly that: the long name is the one the Game object
+				points AT, and the one name missing from the stretch
+				that holds the other seven.
+
+				So a region whose name is not written in this stretch
+				may still have its struct here, holding the pointer
+				instead. That pointer sits where the characters would
+				start, so a hit counts as the same kind of position as a
+				name and goes in the same table.
+			--]]
+			for _, a in ipairs(anchors) do
+				local idx = indexOfName[a.name]
+				if idx ~= nil and at[idx] == nil and a.addr ~= nil then
+					local hit = string.find(span, le32(a.addr), 1, true)
+					if hit ~= nil then
+						at[idx] = hit
+						viaPointer[idx] = true
+						for k = #missing, 1, -1 do
+							if missing[k] == a.name then
+								table.remove(missing, k)
+							end
+						end
+						LOGF("ITB MemProbe: DIG   region %d %q is not written "
+							.. "here, but a pointer to it (0x%x) is, at 0x%x "
+							.. "- so this region's struct is in this stretch "
+							.. "as well", idx, a.name, a.addr,
+							from + hit - 1)
+					end
+				end
+			end
+
+			local have = 0
+			for _ in pairs(at) do have = have + 1 end
+			if #missing > 0 then
+				LOGF("ITB MemProbe: DIG - %d of the eight regions are here, %d "
+					.. "are not (%s)", have, #missing,
+					table.concat(missing, ", "):sub(1, 200))
+			else
+				LOG("ITB MemProbe: DIG - ALL EIGHT REGIONS ARE IN THIS STRETCH")
+			end
+			if have < 6 then
+				nextAnchor()
+				return
+			end
+			anyFound = true
+			if have > bestHave then bestHave = have end
+
+			--[[
+				2.13.39: the names are not an array of their own.
 
 				His 17:47 span held seven of them, and sorted by address
 				they go 0x1b5178f8, 0x1b517a10, 0x1b518050, 0x1b518140,
 				0x1b518230, 0x1b5184b0, 0x1b5184d8 - gaps of 280, 1600,
 				240, 240, 640 and 40 bytes, in the order 0, 1, 3, 7, 4,
-				5, 6. Those are separate heap allocations, in no order,
-				which is what a std::string keeps its characters in - not
-				fields of one struct array.
-
-				What would be fields of a struct array is the POINTER to
-				each name. So the span is searched for the address of
-				each name it holds, and the test for a state at a fixed
-				distance is made from those pointers as well as from the
-				names themselves.
+				5, 6. The 18:05 span held seven too, at gaps of 320,
+				840, 600, 80, 120 and 80 - every one a multiple of 40.
 			--]]
 			local function spanOrder(pos, what)
 				local list = {}
@@ -841,29 +1005,86 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 					table.concat(parts, ", "):sub(1, 700))
 			end
 
-			spanOrder(at, "the names")
+			spanOrder(at, "the regions")
+
+			--[[
+				2.13.40: proof that each position is a std::string, and
+				therefore a field of something rather than a loose copy.
+
+				An MSVC std::string carries its length 16 bytes after
+				the characters begin and its capacity 4 bytes after
+				that. For a name kept inside the string the capacity is
+				always 15. For a name kept in its own block it is at
+				least the length. Either way, if those two numbers are
+				right, the name is a field and the struct around it
+				starts a fixed distance before it.
+			--]]
+			local sigOk = 0
+			for _, r in ipairs(truth.named) do
+				local p = at[r.index]
+				if p ~= nil then
+					local len, cap = intAt(p + 16), intAt(p + 20)
+					local ok = (len == #r.name) and (cap ~= nil)
+						and (cap >= #r.name) and (cap < 0x10000)
+					if ok then sigOk = sigOk + 1 end
+					LOGF("ITB MemProbe: DIG   region %d %q (%d char%s%s) - "
+						.. "length field %s, capacity field %s%s",
+						r.index, r.name, #r.name,
+						(#r.name == 1) and "" or "s",
+						viaPointer[r.index] and ", in its own block" or "",
+						tostring(len), tostring(cap),
+						ok and " - a std::string, so this is a field"
+							or " - not a std::string of the expected shape")
+				end
+			end
+			LOGF("ITB MemProbe: DIG - %d of %d position(s) carry a "
+				.. "std::string's own length and capacity", sigOk, have)
+			if sigOk > bestStructs then bestStructs = sigOk end
+
+			--[[
+				2.13.40: the bytes themselves.
+
+				Every search so far has asked a yes-or-no question and
+				been told no. So the probe now writes down what is
+				actually there - 64 bytes before each name and 112
+				after - and the struct can be read off the log instead
+				of guessed at.
+			--]]
+			for _, r in ipairs(truth.named) do
+				local p = at[r.index]
+				if p ~= nil then
+					local a1 = p - DUMP_BEFORE
+					if a1 < 1 then a1 = 1 end
+					local a2 = p + DUMP_AFTER
+					if a2 > size then a2 = size end
+					local out = {}
+					for i = a1, a2 do
+						out[#out + 1] = string.format("%02x",
+							string.byte(span, i))
+					end
+					LOGF("ITB MemProbe: DUMP region %d from 0x%x, the name "
+						.. "starts %d byte(s) in: %s", r.index,
+						from + a1 - 1, p - a1, table.concat(out))
+				end
+			end
 
 			local ptr = {}
 			for index, p in pairs(at) do
 				local addr = from + p - 1
-				local want = string.char(addr % 256,
-					math.floor(addr / 256) % 256,
-					math.floor(addr / 65536) % 256,
-					math.floor(addr / 16777216) % 256)
-				local found = string.find(span, want, 1, true)
-				if found ~= nil then ptr[index] = found end
+				local hit = string.find(span, le32(addr), 1, true)
+				if hit ~= nil then ptr[index] = hit end
 			end
 
 			local ptrCount = 0
 			for _ in pairs(ptr) do ptrCount = ptrCount + 1 end
 			if ptrCount > 0 then
-				LOGF("ITB MemProbe: DIG - %d of those names are pointed at "
-					.. "from inside this stretch", ptrCount)
+				LOGF("ITB MemProbe: DIG - %d of those positions are pointed "
+					.. "at from inside this stretch", ptrCount)
 				spanOrder(ptr, "the pointers to them")
 			else
 				LOG("ITB MemProbe: DIG - nothing in this stretch points at "
-					.. "any of the names, so the structs that own them are "
-					.. "elsewhere")
+					.. "any of them, which is what a name written in place "
+					.. "rather than allocated looks like")
 			end
 
 			--[[
@@ -872,44 +1093,58 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				regions actually anchored are required, and at least six
 				of them, which is still far past coincidence: each has
 				to hold ITS OWN state, not just some state.
+
+				2.13.40: when no distance holds every state, the best
+				distance is reported anyway, with how many it got. The
+				saved states come from a snapshot that can be out of
+				date by a mission, so six of eight may be all there is
+				to match.
 			--]]
 			local function constantOffset(pos, what)
-				local hits = 0
+				local hits, best, bestOff, bestHow = 0, 0, nil, nil
 				for _, how in ipairs({ { "a byte", byteAt },
 					{ "a four-byte number", intAt } }) do
 					local label, read = how[1], how[2]
 					for off = -FIELD_RANGE, FIELD_RANGE do
-						local all, n = true, 0
+						local agree, n = 0, 0
 						for _, r in ipairs(truth.named) do
 							local p = pos[r.index]
 							if p ~= nil then
 								n = n + 1
-								if read(p + off) ~= r.state then
-									all = false
-									break
+								if read(p + off) == r.state then
+									agree = agree + 1
 								end
 							end
 						end
-						if all and n >= 6 then
+						if agree == n and n >= 6 then
 							hits = hits + 1
 							LOGF("ITB MemProbe: DIG - THE STATE IS %s %d "
 								.. "byte(s) from %s: all %d of them hold "
 								.. "their own state there", label, off, what,
 								n)
 						end
+						if agree > best then
+							best, bestOff, bestHow = agree, off, label
+						end
 					end
 				end
 				if hits == 0 then
 					LOGF("ITB MemProbe: DIG - no single distance from %s "
-						.. "holds the states, within %d byte(s) either side",
-						what, FIELD_RANGE)
+						.. "holds every state, within %d byte(s) either "
+						.. "side. The closest was %s %s byte(s) away, where "
+						.. "%d of them held their own state",
+						what, FIELD_RANGE, tostring(bestHow),
+						tostring(bestOff), best)
 				end
 				return hits
 			end
 
-			constantOffset(at, "each name")
-			if ptrCount >= 6 then
-				constantOffset(ptr, "each pointer to a name")
+			if constantOffset(at, "each region's name") > 0 then
+				foundState = true
+			end
+			if ptrCount >= 6 and constantOffset(ptr,
+				"each pointer to a name") > 0 then
+				foundState = true
 			end
 
 			nextAnchor()
@@ -1063,10 +1298,19 @@ local function finish(found, restore)
 	end
 
 	local verdict
-	if found.laidOut then
-		verdict = "All eight region names sit together in one stretch of "
-			.. "memory the game object points at. Whether the states sit "
-			.. "beside them is in the log."
+	if found.laidOut and found.stateFound then
+		verdict = string.format("Found it. %d of the eight regions sit "
+			.. "together in one stretch of memory, and every one of them "
+			.. "holds its own state at the same distance from its name. "
+			.. "The log says where.", found.namesInSpan)
+	elseif found.laidOut then
+		verdict = string.format("%d of the eight regions sit together in "
+			.. "one stretch of memory, %d of them with a std::string's own "
+			.. "length and capacity beside the name, so these are fields "
+			.. "of the regions themselves and not loose copies. The state "
+			.. "is not at any fixed distance from the name, so the log now "
+			.. "carries the raw bytes around each one.",
+			found.namesInSpan, found.structs)
 	elseif states and names then
 		verdict = "The region table is in reach, names and all. The island "
 			.. "map can be read without waiting for a save."
@@ -1088,11 +1332,12 @@ local function finish(found, restore)
 
 	LOGF("ITB MemProbe: ==== control %s: %d state hit(s) inside, %d behind "
 		.. "a pointer, %d name(s) written inside, %d name(s) pointed at, "
-		.. "%d name(s) in a block behind a pointer ====",
+		.. "%d name(s) in a block behind a pointer, %d in an eight-element "
+		.. "vector ====",
 		(found.control == true) and "passed"
 			or (found.control == false) and "FAILED" or "did not run",
 		#found.states, #found.behind, #found.inline, #found.pointed,
-		found.namesBehind)
+		found.namesBehind, found.vectorNames)
 	LOGF("ITB MemProbe: %s%s", prefix, verdict)
 
 	P.lastRun = prefix .. verdict
@@ -1141,6 +1386,7 @@ function ITBMemProbe.run()
 	local found = {
 		states = {}, behind = {}, inline = {}, pointed = {},
 		namesBehind = 0, control = nil, laidOut = false,
+		namesInSpan = 0, structs = 0, stateFound = false, vectorNames = 0,
 	}
 
 	readGame(dll, size, function(bytes, why, base)
@@ -1167,6 +1413,8 @@ function ITBMemProbe.run()
 			The pointer passes are the expensive ones, so they run last
 			and only once the cheap searches are done.
 		--]]
+		findVectorTriples(dll, bytes, truth.names, function(vecNamed)
+		found.vectorNames = tonumber(vecNamed) or 0
 		findStates(bytes, truth.states, function(stateHits)
 			found.states = stateHits
 
@@ -1180,8 +1428,11 @@ function ITBMemProbe.run()
 							return
 						end
 						ITBMemProbe.dig(dll, truth, anchors,
-							function(laidOut)
+							function(laidOut, have, structs, stateFound)
 								found.laidOut = laidOut
+								found.namesInSpan = tonumber(have) or 0
+								found.structs = tonumber(structs) or 0
+								found.stateFound = stateFound == true
 								finish(found, restore)
 							end)
 					end)
@@ -1196,6 +1447,7 @@ function ITBMemProbe.run()
 					found.pointed = pointerHits
 					behindPass()
 				end)
+		end)
 		end)
 	end)
 end
