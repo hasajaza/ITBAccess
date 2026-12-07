@@ -1,4 +1,4 @@
--- ITB Access - memory probe (2.13.37)
+-- ITB Access - memory probe (2.13.38)
 --
 -- ONE QUESTION, ASKED ONCE: IS THE ISLAND'S REGION TABLE INSIDE THE GAME
 -- OBJECT?
@@ -168,7 +168,7 @@ function ITBMemProbe.truth()
 		return nil, "RegionData is not a table, so there is nothing to look for"
 	end
 
-	local states, names, missions = {}, {}, {}
+	local states, names, missions, named = {}, {}, {}, {}
 	for index = 0, 7 do
 		local r = rd["region" .. index]
 		if type(r) ~= "table" then
@@ -185,6 +185,12 @@ function ITBMemProbe.truth()
 		local name = r.name
 		if type(name) == "string" and name ~= "" then
 			names[#names + 1] = name
+			--[[
+				2.13.38: and which region each name belongs to, because
+				the dig below uses the names as anchors and has to know
+				whose state to expect beside which one.
+			--]]
+			named[#named + 1] = { index = index, name = name, state = state }
 		end
 		local mission = r.mission
 		if type(mission) == "string" and mission ~= "" then
@@ -195,6 +201,7 @@ function ITBMemProbe.truth()
 	return {
 		states   = states,
 		names    = names,
+		named    = named,
 		missions = missions,
 	}
 end
@@ -494,7 +501,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 	LOGF("ITB MemProbe: %d different address(es) in the Game object - "
 		.. "asking memedit which of them can be read", #words)
 
-	local readable, i, hits, namesBehind = {}, 1, {}, 0
+	local readable, i, hits, namesBehind, anchors = {}, 1, {}, 0, {}
 
 	local function readWindow(addr)
 		local chars = {}
@@ -534,6 +541,9 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 						local found = string.find(block, name, 1, true)
 						if found ~= nil then
 							namesBehind = namesBehind + 1
+							anchors[#anchors + 1] = {
+								addr = c.v + found - 1, name = name,
+							}
 							LOGF("ITB MemProbe: the name %q is %d byte(s) into "
 								.. "the block at 0x%x, from the pointer held "
 								.. "at offset %d", name, found - 1, c.v,
@@ -548,7 +558,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 				LOGF("ITB MemProbe: %d window(s) of %d byte(s) read behind "
 					.. "pointers, %d state hit(s), %d name(s) found in them",
 					#readable, WINDOW, #hits, namesBehind)
-				done(hits, namesBehind)
+				done(hits, namesBehind, anchors)
 				return
 			end
 			modApi:scheduleHook(STEP_MS, function() pcall(step) end)
@@ -578,7 +588,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 				#readable,
 				(#readable >= MAX_WINDOWS) and " (capped)" or "", WINDOW)
 			if #readable == 0 then
-				done(hits, namesBehind)
+				done(hits, namesBehind, anchors)
 				return
 			end
 			sweep()
@@ -588,6 +598,208 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 	end
 
 	check()
+end
+
+-- ------------------------------------------------------------------ dig
+
+--[[
+	2.13.38: DIG AROUND A NAME THAT KEEPS TURNING UP.
+
+	His 17:31 and 17:33 runs, nearly three minutes apart, reported the
+	same three lines both times:
+
+	    the name "Renovation Complex" is 160 byte(s) into the block at
+	        0x200ef608, from the pointer held at offset 32908
+	    ... 132 byte(s) into the block at 0x200ef624, offset 32912
+	    ... 124 byte(s) into the block at 0x200ef62c, offset 32916
+
+	Add each address to its offset: 0x200ef608+160, 0x200ef624+132 and
+	0x200ef62c+124 are all 0x200ef6a8. One place in memory, reached
+	through three pointers that sit in three consecutive words of the
+	Game object - and in the same place in both runs, which is exactly
+	what the phantom state hit was not.
+
+	So the name of a region is reachable. The question becomes whether
+	the other seven are beside it and whether the state sits at a fixed
+	distance from each name.
+
+	This pass answers it with the names as anchors, which is what makes
+	it trustworthy. The blind search compared sixty million
+	combinations; this one, once the eight names are located, tests
+	about four thousand offsets, and a match means the same distance
+	from EVERY one of the eight names holds exactly that region's
+	state. That cannot happen by accident.
+--]]
+local SPAN_BEFORE = 16384
+local SPAN_AFTER  = 32768
+local FIELD_RANGE = 2048
+local MAX_ANCHORS = 3
+
+--[[
+	A stretch of memory, read in chunks, tolerating holes - a wide span
+	will usually run off the end of whatever block it started in, and
+	the readable part is still worth having.
+--]]
+local function readSpan(dll, from, len, done)
+	local parts, chars, at, holes = {}, {}, 0, 0
+
+	local function step()
+		local upto = math.min(at + READ_CHUNK, len)
+		-- pcall with arguments, not a closure: a closure per byte for
+		-- 48k bytes is a lot of garbage for nothing.
+		local get = dll.debug.getAddrByte
+		while at < upto do
+			local ok, b = pcall(get, from + at)
+			if not ok or type(b) ~= "number" then
+				b = 0
+				holes = holes + 1
+			end
+			chars[#chars + 1] = string.char(b % 256)
+			at = at + 1
+		end
+		parts[#parts + 1] = table.concat(chars)
+		chars = {}
+
+		if at >= len then
+			done(table.concat(parts), holes)
+			return
+		end
+		modApi:scheduleHook(STEP_MS, function() pcall(step) end)
+	end
+
+	step()
+end
+
+function ITBMemProbe.dig(dll, truth, anchors, done)
+	if type(anchors) ~= "table" or #anchors == 0 then
+		done(false)
+		return
+	end
+	if type(truth.named) ~= "table" or #truth.named < 8 then
+		LOG("ITB MemProbe: DIG skipped - fewer than eight named regions")
+		done(false)
+		return
+	end
+
+	-- One dig per neighbourhood: three pointers to the same string are
+	-- one place, not three.
+	local picked, seen = {}, {}
+	for _, a in ipairs(anchors) do
+		local bucket = math.floor(a.addr / 4096)
+		if not seen[bucket] and #picked < MAX_ANCHORS then
+			seen[bucket] = true
+			picked[#picked + 1] = a
+		end
+	end
+
+	LOGF("ITB MemProbe: DIG - %d name sighting(s) in %d neighbourhood(s); "
+		.. "reading %d byte(s) around each", #anchors, #picked,
+		SPAN_BEFORE + SPAN_AFTER)
+
+	local n, anyFound = 1, false
+
+	local function nextAnchor()
+		if n > #picked then
+			done(anyFound)
+			return
+		end
+		local a = picked[n]
+		n = n + 1
+
+		local from = a.addr - SPAN_BEFORE
+		if from < 0x10000 then from = 0x10000 end
+		local len = SPAN_BEFORE + SPAN_AFTER
+
+		readSpan(dll, from, len, function(span, holes)
+			LOGF("ITB MemProbe: DIG at 0x%x (%q sits here), reading from "
+				.. "0x%x, %d byte(s) unreadable",
+				a.addr, a.name, from, holes)
+
+			--[[
+				Where each region's name sits in this span. First
+				sighting only: a name can appear more than once, and the
+				first is as good an anchor as any as long as every
+				region is anchored the same way.
+			--]]
+			local at, missing = {}, {}
+			for _, r in ipairs(truth.named) do
+				local found = string.find(span, r.name, 1, true)
+				if found ~= nil then
+					at[r.index] = found
+					LOGF("ITB MemProbe: DIG   region %d %q at 0x%x",
+						r.index, r.name, from + found - 1)
+				else
+					missing[#missing + 1] = r.name
+				end
+			end
+
+			if #missing > 0 then
+				LOGF("ITB MemProbe: DIG - %d of the eight name(s) are not in "
+					.. "this span (%s), so the regions are not laid out "
+					.. "around it", #missing,
+					table.concat(missing, ", "):sub(1, 200))
+				nextAnchor()
+				return
+			end
+
+			anyFound = true
+			local order = {}
+			for _, r in ipairs(truth.named) do
+				order[#order + 1] = string.format("%d:+%d", r.index,
+					at[r.index] - 1)
+			end
+			LOGF("ITB MemProbe: DIG - ALL EIGHT NAMES ARE IN ONE STRETCH, at "
+				.. "%s from 0x%x", table.concat(order, " "), from)
+
+			--[[
+				And now the real test: one distance from every name that
+				holds that region's own state. Tried as a single byte
+				and as a four-byte number, before and after the name.
+			--]]
+			local size = #span
+			local function byteAt(i)
+				if i < 1 or i > size then return nil end
+				return string.byte(span, i)
+			end
+			local function intAt(i)
+				if i < 1 or i + 3 > size then return nil end
+				local b1, b2, b3, b4 = string.byte(span, i, i + 3)
+				return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+			end
+
+			local found = 0
+			for _, how in ipairs({ { "a byte", byteAt }, { "a four-byte "
+				.. "number", intAt } }) do
+				local label, read = how[1], how[2]
+				for off = -FIELD_RANGE, FIELD_RANGE do
+					local all = true
+					for _, r in ipairs(truth.named) do
+						if read(at[r.index] + off) ~= r.state then
+							all = false
+							break
+						end
+					end
+					if all then
+						found = found + 1
+						LOGF("ITB MemProbe: DIG - THE STATE IS %s %d byte(s) "
+							.. "from each name: every one of the eight holds "
+							.. "its own state there", label, off)
+					end
+				end
+			end
+
+			if found == 0 then
+				LOG("ITB MemProbe: DIG - the eight names are together but no "
+					.. "single distance from them holds the eight states, "
+					.. "within 2048 bytes either side, as a byte or as a "
+					.. "four-byte number")
+			end
+
+			nextAnchor()
+		end)
+	end
+
+	nextAnchor()
 end
 
 -- --------------------------------------------------------------- control
@@ -734,7 +946,11 @@ local function finish(found, restore)
 	end
 
 	local verdict
-	if states and names then
+	if found.laidOut then
+		verdict = "All eight region names sit together in one stretch of "
+			.. "memory the game object points at. Whether the states sit "
+			.. "beside them is in the log."
+	elseif states and names then
 		verdict = "The region table is in reach, names and all. The island "
 			.. "map can be read without waiting for a save."
 	elseif inside then
@@ -807,7 +1023,7 @@ function ITBMemProbe.run()
 
 	local found = {
 		states = {}, behind = {}, inline = {}, pointed = {},
-		namesBehind = 0, control = nil,
+		namesBehind = 0, control = nil, laidOut = false,
 	}
 
 	readGame(dll, size, function(bytes, why, base)
@@ -839,10 +1055,18 @@ function ITBMemProbe.run()
 
 			local function behindPass()
 				findStatesByPointer(dll, bytes, truth.names, truth.states,
-					function(behindHits, nameCount)
+					function(behindHits, nameCount, anchors)
 						found.behind = behindHits
 						found.namesBehind = tonumber(nameCount) or 0
-						finish(found, restore)
+						if found.namesBehind == 0 then
+							finish(found, restore)
+							return
+						end
+						ITBMemProbe.dig(dll, truth, anchors,
+							function(laidOut)
+								found.laidOut = laidOut
+								finish(found, restore)
+							end)
 					end)
 			end
 
