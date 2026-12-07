@@ -187,6 +187,46 @@ check("an absurd saved count is refused rather than said",
       re.search(r"if n == nil or n < 0 or n > 99 then return nil end",
                 mechscreen) is not None)
 
+print("griddefence_test: the top bar going blank no longer means silence")
+
+BAR = block(island, "local function readPictureNumber(name)", "\nend")
+ISLAND = joined(island)
+MECH2 = joined(mechscreen)
+
+check("the island map falls back to the saved figure, both stops",
+      "local function savedAmount()" in BAR
+      and '(name == "Reputation") and "money" or "cores"' in BAR)
+check("...only after the bar has given nothing",
+      re.search(r'could not be read from the top bar",\s*\n\s*name\)\s*\n'
+                r'\s*local saved = savedAmount\(\)', BAR) is not None)
+check("...and it says where the figure came from",
+      "reputation, from the saved squad - the top bar could not be read"
+      in ISLAND
+      and "reactor core%s, from the saved squad - the top bar could not "
+          "be read" in ISLAND)
+check("...with the bar still tried first, because it is the live one",
+      BAR.index("local reader") < BAR.index("local saved = savedAmount()"))
+check("an absurd saved figure is refused rather than said",
+      "if v == nil or v < 0 or v > 9999 then return nil end" in BAR)
+
+check("six candidate rows are measured for the mech's own two upgrades",
+      "local DIAG_FIRST = 10" in MECH2 and MECH2.count("DIAG_WHAT") >= 2
+      and "across the health upgrade" in MECH2
+      and "across the move upgrade" in MECH2)
+check("...appended after the nine, so every placed index keeps its meaning",
+      re.search(r"for i, l in ipairs\(POWER_LINES\) do t\[i\] = l end",
+                MECH2) is not None
+      and "t[DIAG_FIRST + i - 1] = l" in MECH2)
+check("...and none of them crosses the health bar at y 379 to 397",
+      all(not (379 <= y <= 397) for y in (353, 373, 413)))
+check("...they are asked for in the one request, not a second one",
+      "ITBSpeech.readPips(allLines()" in MECH2
+      and MECH2.count("ITBSpeech.readPips(POWER_LINES") == 0)
+check("...and they do NOT count towards the power in use yet",
+      "for i = 1, math.min(#rows, #POWER_LINES) do" in MECH2)
+check("...but they do go in the log, named",
+      "the rows being measured for the mech's own two upgrades" in MECH2)
+
 print("griddefence_test: %s" % ("FAIL (%d)" % len(FAILED) if FAILED
                                 else "ok"))
 for f in FAILED:

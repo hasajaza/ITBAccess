@@ -642,11 +642,55 @@ local function readPictureNumber(name)
 	local reader = (name == "Reputation" and ITBSpeech.readReputation)
 		or (name == "Cores" and ITBSpeech.readCores)
 		or nil
+	--[[
+		2.13.46: AND THE SAVED FIGURE WHEN THE BAR WILL NOT READ.
+
+		"reputation and cores are not read now."
+
+		His 19:17 log, fourteen attempts, every one of them blank:
+
+		    reputation anchored to icon_stars.png at (239,13) 21x22
+		    reputation on screen reads '' (anchored box)
+		    reputation on screen reads '' (measured box)
+		    Reputation could not be read from the top bar
+
+		2.13.26 put the anchored reader in front of these two stops, and
+		it returns nothing when the companion finds no digits. The saved
+		figure was right there in SquadData the whole time - the dump in
+		the same log says money=2 and cores=1 - but amountFor, which
+		knows how to say it, is never reached once the reader has taken
+		the stop. So the stop fell silent.
+
+		The reader stays first, because the bar is the live figure and
+		the save lags by a mission. But silence is the worst of the three
+		answers, so the saved one is said when the bar gives nothing, and
+		said as the saved one.
+	--]]
+	local function savedAmount()
+		local sd = squad()
+		if sd == nil then return nil end
+		local field = (name == "Reputation") and "money" or "cores"
+		local v = tonumber(rawget(sd, field))
+		if v == nil or v < 0 or v > 9999 then return nil end
+		if name == "Reputation" then
+			return string.format("%d reputation, from the saved squad - the "
+				.. "top bar could not be read", v)
+		end
+		return string.format("%d reactor core%s, from the saved squad - the "
+			.. "top bar could not be read", v, (v == 1) and "" or "s")
+	end
+
 	if reader ~= nil then
 		local ok = pcall(reader, function(n)
 			if n == nil then
 				LOGF("ITB IslandMap: %s could not be read from the top bar",
 					name)
+				local saved = savedAmount()
+				if saved ~= nil then
+					LOGF("ITB IslandMap: the saved squad answers instead - %s",
+						saved)
+					ITBSpeech.say(saved, false)
+				end
 				return
 			end
 			if name == "Reputation" then

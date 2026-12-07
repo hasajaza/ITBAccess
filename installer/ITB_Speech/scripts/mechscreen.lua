@@ -1876,6 +1876,78 @@ local POWER_LINES = {
 local REACTOR_LINE    = 1
 
 --[[
+	2.13.46: THERE IS NO LINE FOR THE HEALTH OR THE MOVE UPGRADE.
+
+	"in the mech screen the core installed and free are not read
+	 correctly while they were read before."
+
+	His 19:15 log proves the gap rather than suggesting it. The health
+	upgrade went in, and the game said so itself:
+
+	    after Health upgrade - Health is 5, base 3 plus the 2 upgrade,
+	      already installed
+
+	and nine lines later:
+
+	    Health upgrade left every pip exactly as it was
+	      (0/0/1|0/0/1|0/0/1|0/0/1|0/0/1|0/0/1|0/0/1|0/0/1|0/0/1)
+
+	A core was spent and not one measured pip moved, because none of the
+	nine lines crosses the health row or the move row. Lines 2 to 5 are
+	the two WEAPONS' upgrade rows; 6 and 7 are the weapons' own power;
+	8 and 9 are the buttons. The mech's own two stat upgrades were never
+	measured.
+
+	So the mod cannot see a core spent there, and the reactor row's
+	count of what is in use is short by whatever went into Health and
+	Move. That is the fault he is describing.
+
+	Where those rows are is a measurement, not a guess - POWER_LINES
+	itself was placed by sweeping the screen rather than by eye, and
+	1.86.0's note says so. The health and move upgrade buttons sit at
+	game (608,249) and (777,249) on his 1280 x 721, which is (912,373)
+	and (1165,373) in the 1920 x 1080 measurements these lines use. A
+	pip row for either is within a few rows of that, so three
+	candidates are asked for across each, and the answer comes back in
+	the ordinary log beside the nine real lines.
+
+	They are appended AFTER the nine, so every index above - the reactor
+	line, UPGRADE_LINE, WEAPON_AIM_LINE - keeps its meaning.
+
+	They cannot cross y 379 to 397: that band is the mech's health bar,
+	the same green as a filled pip, which is the trap recorded above.
+--]]
+local DIAG_FIRST = 10
+local DIAG_LINES = {
+	{  860, 353,  965, 353 },   -- 10: above the health upgrade
+	{  860, 373,  965, 373 },   -- 11: across it
+	{  860, 413,  965, 413 },   -- 12: below it, clear of the health bar
+	{ 1120, 353, 1225, 353 },   -- 13: above the move upgrade
+	{ 1120, 373, 1225, 373 },   -- 14: across it
+	{ 1120, 413, 1225, 413 },   -- 15: below it
+}
+local DIAG_WHAT = {
+	[10] = "above the health upgrade",
+	[11] = "across the health upgrade",
+	[12] = "below the health upgrade",
+	[13] = "above the move upgrade",
+	[14] = "across the move upgrade",
+	[15] = "below the move upgrade",
+}
+
+--[[
+	The nine that are placed, plus the six being measured. One request,
+	because the companion handles one command at a time and a second
+	one would queue behind every hover the mod sends.
+--]]
+local function allLines()
+	local t = {}
+	for i, l in ipairs(POWER_LINES) do t[i] = l end
+	for i, l in ipairs(DIAG_LINES) do t[DIAG_FIRST + i - 1] = l end
+	return t
+end
+
+--[[
 	2.10.66: TWO ROWS, TWO JOBS. BOTH MEASUREMENTS WERE RIGHT.
 
 	2.10.62 concluded that y 653 "was never the weapon pip row" and
@@ -4211,7 +4283,7 @@ end
 --]]
 function ITBMechScreen.readPower(onDone)
 	if ITBSpeech.readPips == nil then pcall(onDone, nil) return end
-	ITBSpeech.readPips(POWER_LINES, function(rows)
+	ITBSpeech.readPips(allLines(), function(rows)
 		if rows == nil or #rows < 1 then pcall(onDone, nil) return end
 
 		--[[
@@ -4231,17 +4303,41 @@ function ITBMechScreen.readPower(onDone)
 			the sum reported it as nothing in use at all.
 		--]]
 		local free = (rows[REACTOR_LINE] and rows[REACTOR_LINE].power) or 0
+		--[[
+			2.13.46: only the nine PLACED lines count towards the sum.
+
+			The six appended rows are candidates being measured, not
+			measurements: until one of them is shown to be the health or
+			move upgrade's own row, a pip read on it could be anything -
+			the health bar is the same green as a filled pip, which is
+			the trap recorded beside POWER_LINES. They go in the log and
+			nowhere else.
+		--]]
 		local used = 0
-		for i = 1, #rows do used = used + (rows[i].spent or 0) end
+		for i = 1, math.min(#rows, #POWER_LINES) do
+			used = used + (rows[i].spent or 0)
+		end
 		if free < 0 then free = 0 end
 
-		local parts = {}
+		local parts, diag = {}, {}
 		for i, r in ipairs(rows) do
-			parts[#parts + 1] = string.format("%d:%d/%d/%d", i, r.power, r.spent, r.hollow)
+			local one = string.format("%d:%d/%d/%d", i, r.power, r.spent,
+				r.hollow)
+			if i <= #POWER_LINES then
+				parts[#parts + 1] = one
+			else
+				diag[#diag + 1] = string.format("%s %s",
+					tostring(DIAG_WHAT[i] or i), one)
+			end
 		end
 		LOGF("ITB MechScreen: reactor row shows %d free, %d in use "
 			.. "(power/spent/hollow per line: %s)",
 			free, used, table.concat(parts, " "))
+		if #diag > 0 then
+			LOGF("ITB MechScreen: the rows being measured for the mech's own "
+				.. "two upgrades, power/spent/hollow: %s",
+				table.concat(diag, " | "))
+		end
 
 		M.pips = rows
 		M.pipsAt = os.clock()
