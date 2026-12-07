@@ -1,4 +1,4 @@
--- ITB Speech 2.13.46
+-- ITB Speech 2.13.47
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.46",
+	version = "2.13.47",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -639,13 +639,65 @@ end
 local function lastOcrLine()
 	local f = io.open("mods/ITB_Speech/companion.log", "r")
 	if not f then return nil end
-	local last, lastGlyph = nil, nil
+	local last, lastGlyph, lastBlank = nil, nil, nil
 	for line in f:lines() do
 		if line:find("OCR: read") then last = line
-		elseif line:find("OCR: glyph") then lastGlyph = line end
+		elseif line:find("OCR: glyph") then lastGlyph = line
+		--[[
+			2.13.47: and the one line that says the picture itself never
+			arrived. Companion 1.32.0 writes it when the brightest pixel
+			in the whole box is below 60 of 255, which no real box on
+			this game's screen ever is.
+		--]]
+		elseif line:find("could not be captured") then lastBlank = line end
 	end
 	f:close()
-	return last, lastGlyph
+	return last, lastGlyph, lastBlank
+end
+
+--[[
+	2.13.47: A SCREEN THE COMPANION CANNOT SEE, SAID AS ITSELF.
+
+	    "1- reputation and cores are not read now. 2- in the mech screen
+	     the core installed and free are not read correctly while they
+	     were read before."
+
+	Both, in one session, from one cause, and neither was a fault in the
+	mod. His 20:28 companion log asked for thirty-two readings of the top
+	bar and got thirty-two empty ones, every single one "ink -1--1" - not
+	one pixel brighter than 140 anywhere in the box, across three
+	different boxes covering the whole top strip. The pip reading in the
+	same session came back byte for byte identical sixteen times running,
+	each line one run of near-black, which is exactly what an all-black
+	picture looks like to a scanner whose "empty pip" colour is
+	(13,15,23). The 17:56 session, same companion version, same window
+	geometry, same machine, read '4', '0' and '1000' and moved its pips
+	about between presses.
+
+	So the capture came back black for that whole session and every
+	screen reading died with it. The mod said "Nothing readable there"
+	and "0 free, 0 in use", which are both readings - and that is the
+	part that was wrong. A reading that did not happen is not a figure
+	of nothing.
+
+	Thirty seconds, because this is a property of the session and not of
+	one box: once one capture has come back black the next one almost
+	certainly will too, and the player deserves the reason attached to
+	whichever stop he presses next rather than to the one unlucky box.
+--]]
+function ITBSpeech.captureIsBlank()
+	local at = ITBSpeech.screenBlankAt
+	if type(at) ~= "number" then return false end
+	return (os.clock() - at) < 30
+end
+
+function ITBSpeech.blankTail()
+	if ITBSpeech.captureIsBlank() then
+		return " The companion could not capture the screen at all, so "
+			.. "nothing can be read off it - the game may have gone to "
+			.. "full screen."
+	end
+	return ""
 end
 
 --[[
@@ -667,13 +719,23 @@ end
 	never answered at all. The caller decides what any of that means.
 --]]
 function ITBSpeech.readRegionAsk(x, y, w, h, digitsOnly, onDone)
-	local before, glyphBefore = lastOcrLine()
+	local before, glyphBefore, blankBefore = lastOcrLine()
 	ITBSpeech.readRegion(x, y, w, h, digitsOnly, true)
 
 	local tries = 0
 	local function look()
 		tries = tries + 1
-		local now, glyphNow = lastOcrLine()
+		local now, glyphNow, blankNow = lastOcrLine()
+		--[[
+			2.13.47: noted before the answer is handed on, so the caller
+			that is about to be told "nothing" can say why.
+		--]]
+		if blankNow ~= nil and blankNow ~= blankBefore then
+			ITBSpeech.screenBlankAt = os.clock()
+			LOG("ITB Speech: the companion reports that the screen could "
+				.. "not be captured, so no reading off the screen can "
+				.. "answer until that changes")
+		end
 		if now ~= nil and now ~= before then
 			pcall(onDone, now:match("OCR: read '(.-)'") or "")
 			return
@@ -912,6 +974,22 @@ function ITBSpeech.readPips(lines, onDone)
 		local now = lastPipsLine()
 		if now ~= nil and now ~= before then
 			local body = now:match("PIPS: (.*)$") or ""
+			--[[
+				2.13.47: companion 1.32.0 answers "blank" when no pixel
+				anywhere along any of the lines is brighter than 60 of
+				255. Before that the same screen answered "0,0,1" on
+				every line - one run of near-black, which the scanner
+				cannot tell from a pip holding nothing - and the mod
+				reported "0 free, 0 in use" on a reactor that had just
+				paid for a Health upgrade.
+			--]]
+			if body:find("blank") then
+				ITBSpeech.screenBlankAt = os.clock()
+				LOG("ITB Speech: the companion could not capture the screen, "
+					.. "so no power pip was read")
+				pcall(onDone, nil)
+				return
+			end
 			local out = {}
 			for p, s, h in body:gmatch("(%d+),(%d+),(%d+)") do
 				out[#out + 1] = { power  = tonumber(p) or 0,
@@ -1584,7 +1662,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.46: initialization successful")
+	LOG("ITB Speech 2.13.47: initialization successful")
 end
 
 --[[
@@ -3049,7 +3127,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.46)")
+	LOG("ITB Speech: loading successful (2.13.47)")
 end
 
 return speechMod

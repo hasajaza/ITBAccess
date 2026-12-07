@@ -4446,7 +4446,16 @@ function ITBMechScreen.sayPower(prefix)
 	ITBMechScreen.readPower(function(total, used, free)
 		if total == nil then
 			if M.active then
-				ITBSpeech.say("The reactor could not be read.", false)
+				--[[
+					2.13.47: and WHY, when the companion has just said
+					that it could not capture the screen. "The reactor
+					could not be read" on its own sent us looking at the
+					pip lines for a fortnight while the real answer was
+					that no picture of the screen ever arrived.
+				--]]
+				local why = ""
+				if ITBSpeech.blankTail ~= nil then why = ITBSpeech.blankTail() end
+				ITBSpeech.sayf("The reactor could not be read.%s", why)
 			end
 			return
 		end
@@ -4575,14 +4584,16 @@ function ITBMechScreen.sayCores(prefix, before)
 			if saved == nil or not M.active then return end
 			LOGF("ITB MechScreen: the saved squad says %d core(s), so that "
 				.. "is said instead of nothing", saved)
+			local why = ""
+			if ITBSpeech.blankTail ~= nil then why = ITBSpeech.blankTail() end
 			if saved == 0 then
-				ITBSpeech.say("The core count could not be read from the "
+				ITBSpeech.sayf("The core count could not be read from the "
 					.. "top bar. The saved squad had none spare when this "
-					.. "screen opened.", false)
+					.. "screen opened.%s", why)
 			else
 				ITBSpeech.sayf("The core count could not be read from the "
 					.. "top bar. The saved squad had %d spare when this "
-					.. "screen opened.", saved)
+					.. "screen opened.%s", saved, why)
 			end
 			return
 		end

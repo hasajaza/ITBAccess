@@ -40,7 +40,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.31.0 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.32.0 started ==="
 
 # ------------------------------------------------------------- win32 glue
 
@@ -762,6 +762,9 @@ function DoPips([string]$payload) {
         Add-Type -AssemblyName System.Drawing
 
         $answers = @()
+        # 1.32.0: the brightest pixel seen on ANY line. See the blank
+        # check after the loop.
+        [int]$maxLum = 0
         for ([int]$i = 0; $i -lt $count; $i++) {
             [int]$k = 3 + ($i * 4)
             [int]$ax = [Math]::Round($w.OriginX + ([double]$bits[$k]     * $scaleX))
@@ -842,7 +845,10 @@ function DoPips([string]$payload) {
                 [int]$py = [int](($ay - $cy) + ((($by - $ay) * $j) / $n))
                 # $cls, never a numbered name: a numbered one collided
                 # with an [int] temporary in 1.85.0 and threw on 'hollow'.
-                $cls = PipClass $grab.GetPixel($px, $py)
+                $pcol = $grab.GetPixel($px, $py)
+                [int]$plum = [int](0.299 * $pcol.R + 0.587 * $pcol.G + 0.114 * $pcol.B)
+                if ($plum -gt $maxLum) { $maxLum = $plum }
+                $cls = PipClass $pcol
                 if ($cls -eq $cur) {
                     $run = $run + 1
                 } else {
@@ -874,6 +880,22 @@ function DoPips([string]$payload) {
             $where = ''
             if ($spots -ne '') { $where = '@' + $spots }
             $answers += "$power,$spent,$hollow$where"
+        }
+
+        # 1.32.0: AN ALL-BLACK CAPTURE IS NOT A ROW OF EMPTY PIPS.
+        #
+        # A pip holding nothing reads (13,15,23) and so does a screen
+        # that was never captured, so the scanner called the whole of
+        # his 20:28 session hollow: every line "0,0,1", sixteen readings
+        # byte for byte the same, and the mod reported "0 free, 0 in
+        # use" on a reactor that had just paid for a Health upgrade. One
+        # number tells the two apart - a real mech screen has bright
+        # artwork somewhere along these lines, a black picture has
+        # nothing above 60 anywhere.
+        if ($maxLum -lt 60) {
+            Write-Log "PIPS: the brightest pixel on any of those $count line(s) is $maxLum of 255 - the screen could not be captured, so no pip was read"
+            Write-Log "PIPS: blank"
+            return
         }
 
         Write-Log ("PIPS: " + ($answers -join '|'))
@@ -1265,16 +1287,59 @@ function DoReadRegion([string]$payload) {
         # is how saved people read correctly in 1.01.0.
         $step = 'mask'
         $mask = [System.Drawing.Bitmap]::new($rw, $rh)
+        # 1.32.0: and how bright the brightest pixel was. See the blank
+        # check below - this is the one number that tells a box with no
+        # figure in it from a screen that was never captured at all.
+        [int]$maxLum = 0
         for ($py = 0; $py -lt $rh; $py++) {
             for ($px = 0; $px -lt $rw; $px++) {
                 $c = $grab.GetPixel($px, $py)
                 $lum = [int](0.299 * $c.R + 0.587 * $c.G + 0.114 * $c.B)
+                if ($lum -gt $maxLum) { $maxLum = $lum }
                 if ($lum -gt 140) {
                     $mask.SetPixel($px, $py, [System.Drawing.Color]::Black)
                 } else {
                     $mask.SetPixel($px, $py, [System.Drawing.Color]::White)
                 }
             }
+        }
+
+        # 1.32.0: A SCREEN THAT WAS NOT CAPTURED, SAID AS ITSELF.
+        #
+        #     "reputation and cores are not read now"
+        #
+        # His 20:28 session: thirty-two reads asked for, thirty-two came
+        # back empty, every one of them "ink -1--1" - not one pixel above
+        # 140 anywhere in the box. Three different boxes, the whole top
+        # strip, the same answer. The pip reading in the same session was
+        # byte-for-byte identical sixteen times running, each line one
+        # run of near-black, which is what an all-black picture looks
+        # like to the pip scanner. The 17:56 session - same companion
+        # version, same window geometry, same machine - read '4', '0'
+        # and '1000' and moved its pips about.
+        #
+        # So nothing was wrong with the box, the scaling or the engine:
+        # the capture itself came back black, and the mod had no way to
+        # say so. "Nothing readable there" sent us looking at the boxes
+        # instead. This says the true thing, and keeps the RAW picture -
+        # the saved one used to be the black-on-white copy, which for a
+        # blank capture is a plain white rectangle and tells nobody
+        # anything.
+        if ($maxLum -lt 60) {
+            $qb = ($parts.Count -ge 8 -and $parts[7].Trim() -eq 'quiet')
+            Write-Log "OCR: the brightest pixel in that box is $maxLum of 255 - the screen could not be captured, so nothing was read"
+            try {
+                $blankKeep = Join-Path $root ("capture_blank_{0}.png" -f (Get-Date -Format 'HHmmss'))
+                $grab.Save($blankKeep, [System.Drawing.Imaging.ImageFormat]::Png)
+                Write-Log "OCR: the raw picture is saved at $blankKeep"
+            } catch {
+                Write-Log "OCR: the raw picture could not be saved"
+            }
+            if (-not $qb) { Speak 'The screen could not be captured' $true }
+            Write-Log "OCR: read ''"
+            $mask.Dispose()
+            $grab.Dispose()
+            return
         }
 
         # Plain numbers only. Nested arrays in PowerShell have now cost
