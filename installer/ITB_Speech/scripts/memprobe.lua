@@ -1,4 +1,4 @@
--- ITB Access - memory probe (2.13.38)
+-- ITB Access - memory probe (2.13.39)
 --
 -- ONE QUESTION, ASKED ONCE: IS THE ISLAND'S REGION TABLE INSIDE THE GAME
 -- OBJECT?
@@ -636,29 +636,77 @@ local FIELD_RANGE = 2048
 local MAX_ANCHORS = 3
 
 --[[
-	A stretch of memory, read in chunks, tolerating holes - a wide span
-	will usually run off the end of whatever block it started in, and
-	the readable part is still worth having.
+	A stretch of memory, read in chunks, ASKED FOR BLOCK BY BLOCK.
+
+	2.13.39: THIS CRASHED HIS GAME, AND THIS IS WHY.
+
+	2.13.38 read 48k from an address without asking whether any of it
+	could be read. His 17:47 log simply stops, mid-dig, on the third
+	neighbourhood:
+
+	    DIG at 0x1b5178f8 ("Corporate HQ" sits here), reading from
+	        0x1b5138f8, 0 byte(s) unreadable
+	    DIG   region 0 "Corporate HQ" at 0x1b5178f8
+	    ... seven of the eight names ...
+	    DIG - 1 of the eight name(s) are not in this span
+	    (and nothing more - the process was gone)
+
+	"0 byte(s) unreadable" was the warning I should have read: every
+	single byte came back, which means the dll does not check - it reads
+	the address it is given. A pcall cannot catch that. When the span
+	walked off the end of a heap block into memory Windows had not
+	mapped, the game died on the spot.
+
+	The guard was there all along and the window pass above already uses
+	it: memedit's isAddrNotPointer says whether a range can be read, and
+	896 windows went through it in that same log without trouble. So
+	every block is asked about before it is touched, and a block that
+	says no is filled with zeros and counted instead of read.
 --]]
+local BLOCK = 1024
+
 local function readSpan(dll, from, len, done)
-	local parts, chars, at, holes = {}, {}, 0, 0
+	local parts, at, holes = {}, 0, 0
 
 	local function step()
 		local upto = math.min(at + READ_CHUNK, len)
-		-- pcall with arguments, not a closure: a closure per byte for
-		-- 48k bytes is a lot of garbage for nothing.
 		local get = dll.debug.getAddrByte
+		local guard = dll.debug.isAddrNotPointer
+
 		while at < upto do
-			local ok, b = pcall(get, from + at)
-			if not ok or type(b) ~= "number" then
-				b = 0
-				holes = holes + 1
+			local take = math.min(BLOCK, upto - at)
+			local base = from + at
+
+			--[[
+				No guard means no reading: without a way to ask, a wide
+				read is a coin flip with the whole process. The window
+				pass needs the same tool, so if it is missing there is
+				nothing to do here either.
+			--]]
+			local safe = false
+			if guard ~= nil then
+				local ok, no = pcall(guard, base, take)
+				safe = ok and (no == false)
 			end
-			chars[#chars + 1] = string.char(b % 256)
-			at = at + 1
+
+			if safe then
+				local chars = {}
+				for k = 0, take - 1 do
+					local okB, b = pcall(get, base + k)
+					if not okB or type(b) ~= "number" then
+						b = 0
+						holes = holes + 1
+					end
+					chars[#chars + 1] = string.char(b % 256)
+				end
+				parts[#parts + 1] = table.concat(chars)
+			else
+				parts[#parts + 1] = string.rep("\0", take)
+				holes = holes + take
+			end
+
+			at = at + take
 		end
-		parts[#parts + 1] = table.concat(chars)
-		chars = {}
 
 		if at >= len then
 			done(table.concat(parts), holes)
@@ -733,29 +781,20 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				end
 			end
 
+			local have = 8 - #missing
 			if #missing > 0 then
-				LOGF("ITB MemProbe: DIG - %d of the eight name(s) are not in "
-					.. "this span (%s), so the regions are not laid out "
-					.. "around it", #missing,
+				LOGF("ITB MemProbe: DIG - %d of the eight names are here, %d "
+					.. "are not (%s)", have, #missing,
 					table.concat(missing, ", "):sub(1, 200))
+			else
+				LOG("ITB MemProbe: DIG - ALL EIGHT NAMES ARE IN THIS STRETCH")
+			end
+			if have < 6 then
 				nextAnchor()
 				return
 			end
-
 			anyFound = true
-			local order = {}
-			for _, r in ipairs(truth.named) do
-				order[#order + 1] = string.format("%d:+%d", r.index,
-					at[r.index] - 1)
-			end
-			LOGF("ITB MemProbe: DIG - ALL EIGHT NAMES ARE IN ONE STRETCH, at "
-				.. "%s from 0x%x", table.concat(order, " "), from)
 
-			--[[
-				And now the real test: one distance from every name that
-				holds that region's own state. Tried as a single byte
-				and as a four-byte number, before and after the name.
-			--]]
 			local size = #span
 			local function byteAt(i)
 				if i < 1 or i > size then return nil end
@@ -767,32 +806,110 @@ function ITBMemProbe.dig(dll, truth, anchors, done)
 				return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
 			end
 
-			local found = 0
-			for _, how in ipairs({ { "a byte", byteAt }, { "a four-byte "
-				.. "number", intAt } }) do
-				local label, read = how[1], how[2]
-				for off = -FIELD_RANGE, FIELD_RANGE do
-					local all = true
-					for _, r in ipairs(truth.named) do
-						if read(at[r.index] + off) ~= r.state then
-							all = false
-							break
-						end
-					end
-					if all then
-						found = found + 1
-						LOGF("ITB MemProbe: DIG - THE STATE IS %s %d byte(s) "
-							.. "from each name: every one of the eight holds "
-							.. "its own state there", label, off)
-					end
+			--[[
+				2.13.39: the names are not an array.
+
+				His 17:47 span held seven of them, and sorted by address
+				they go 0x1b5178f8, 0x1b517a10, 0x1b518050, 0x1b518140,
+				0x1b518230, 0x1b5184b0, 0x1b5184d8 - gaps of 280, 1600,
+				240, 240, 640 and 40 bytes, in the order 0, 1, 3, 7, 4,
+				5, 6. Those are separate heap allocations, in no order,
+				which is what a std::string keeps its characters in - not
+				fields of one struct array.
+
+				What would be fields of a struct array is the POINTER to
+				each name. So the span is searched for the address of
+				each name it holds, and the test for a state at a fixed
+				distance is made from those pointers as well as from the
+				names themselves.
+			--]]
+			local function spanOrder(pos, what)
+				local list = {}
+				for index, p in pairs(pos) do
+					list[#list + 1] = { index = index, p = p }
 				end
+				table.sort(list, function(a, b) return a.p < b.p end)
+				local parts, prev = {}, nil
+				for _, e in ipairs(list) do
+					parts[#parts + 1] = string.format("region %d at 0x%x%s",
+						e.index, from + e.p - 1,
+						(prev == nil) and ""
+							or string.format(" (+%d)", e.p - prev))
+					prev = e.p
+				end
+				LOGF("ITB MemProbe: DIG   %s in address order: %s", what,
+					table.concat(parts, ", "):sub(1, 700))
 			end
 
-			if found == 0 then
-				LOG("ITB MemProbe: DIG - the eight names are together but no "
-					.. "single distance from them holds the eight states, "
-					.. "within 2048 bytes either side, as a byte or as a "
-					.. "four-byte number")
+			spanOrder(at, "the names")
+
+			local ptr = {}
+			for index, p in pairs(at) do
+				local addr = from + p - 1
+				local want = string.char(addr % 256,
+					math.floor(addr / 256) % 256,
+					math.floor(addr / 65536) % 256,
+					math.floor(addr / 16777216) % 256)
+				local found = string.find(span, want, 1, true)
+				if found ~= nil then ptr[index] = found end
+			end
+
+			local ptrCount = 0
+			for _ in pairs(ptr) do ptrCount = ptrCount + 1 end
+			if ptrCount > 0 then
+				LOGF("ITB MemProbe: DIG - %d of those names are pointed at "
+					.. "from inside this stretch", ptrCount)
+				spanOrder(ptr, "the pointers to them")
+			else
+				LOG("ITB MemProbe: DIG - nothing in this stretch points at "
+					.. "any of the names, so the structs that own them are "
+					.. "elsewhere")
+			end
+
+			--[[
+				One distance that holds every region's own state, from
+				the names and from the pointers to them. Only the
+				regions actually anchored are required, and at least six
+				of them, which is still far past coincidence: each has
+				to hold ITS OWN state, not just some state.
+			--]]
+			local function constantOffset(pos, what)
+				local hits = 0
+				for _, how in ipairs({ { "a byte", byteAt },
+					{ "a four-byte number", intAt } }) do
+					local label, read = how[1], how[2]
+					for off = -FIELD_RANGE, FIELD_RANGE do
+						local all, n = true, 0
+						for _, r in ipairs(truth.named) do
+							local p = pos[r.index]
+							if p ~= nil then
+								n = n + 1
+								if read(p + off) ~= r.state then
+									all = false
+									break
+								end
+							end
+						end
+						if all and n >= 6 then
+							hits = hits + 1
+							LOGF("ITB MemProbe: DIG - THE STATE IS %s %d "
+								.. "byte(s) from %s: all %d of them hold "
+								.. "their own state there", label, off, what,
+								n)
+						end
+					end
+				end
+				if hits == 0 then
+					LOGF("ITB MemProbe: DIG - no single distance from %s "
+						.. "holds the states, within %d byte(s) either side",
+						what, FIELD_RANGE)
+				end
+				return hits
+			end
+
+			constantOffset(at, "each name")
+			if ptrCount >= 6 then
+				constantOffset(ptr, "each pointer to a name")
 			end
 
 			nextAnchor()
