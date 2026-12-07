@@ -1,4 +1,4 @@
--- ITB Access - memory probe (2.13.36)
+-- ITB Access - memory probe (2.13.37)
 --
 -- ONE QUESTION, ASKED ONCE: IS THE ISLAND'S REGION TABLE INSIDE THE GAME
 -- OBJECT?
@@ -494,7 +494,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 	LOGF("ITB MemProbe: %d different address(es) in the Game object - "
 		.. "asking memedit which of them can be read", #words)
 
-	local readable, i, hits = {}, 1, {}
+	local readable, i, hits, namesBehind = {}, 1, {}, 0
 
 	local function readWindow(addr)
 		local chars = {}
@@ -533,6 +533,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 					for _, name in ipairs(names) do
 						local found = string.find(block, name, 1, true)
 						if found ~= nil then
+							namesBehind = namesBehind + 1
 							LOGF("ITB MemProbe: the name %q is %d byte(s) into "
 								.. "the block at 0x%x, from the pointer held "
 								.. "at offset %d", name, found - 1, c.v,
@@ -545,8 +546,9 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 
 			if n > #readable then
 				LOGF("ITB MemProbe: %d window(s) of %d byte(s) read behind "
-					.. "pointers, %d state hit(s)", #readable, WINDOW, #hits)
-				done(hits)
+					.. "pointers, %d state hit(s), %d name(s) found in them",
+					#readable, WINDOW, #hits, namesBehind)
+				done(hits, namesBehind)
 				return
 			end
 			modApi:scheduleHook(STEP_MS, function() pcall(step) end)
@@ -576,7 +578,7 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 				#readable,
 				(#readable >= MAX_WINDOWS) and " (capped)" or "", WINDOW)
 			if #readable == 0 then
-				done(hits)
+				done(hits, namesBehind)
 				return
 			end
 			sweep()
@@ -588,6 +590,126 @@ local function findStatesByPointer(dll, bytes, names, states, done)
 	check()
 end
 
+-- --------------------------------------------------------------- control
+
+--[[
+	2.13.37: A CONTROL, ASKED FIRST, SO THE ANSWER CAN BE TRUSTED.
+
+	    "how can we check if your method is right? can we do the same in
+	     a part that memedit works and test it to be sure that your
+	     method is working?"
+
+	Exactly right, and it is the question his last log needed. That log
+	reported ten state hits once and none three times, and the ten all
+	resolved to the same single byte - 0x2d789088 plus 661, 0x2d789094
+	plus 649, 0x2d789058 plus 709 are all 0x2d78931D - so it was one
+	accidental match seen through ten pointers, gone twenty-five seconds
+	later. "Found nothing" means nothing at all until the method has
+	been shown to find something that IS there.
+
+	Grid defence is the thing that is there. memedit's stored
+	calibration for this version says
+
+	    ["game"] = { ["Resist"] = { 49524, 2, 0 } }
+
+	- grid defence sits 49524 bytes into the Game object - and the game
+	answers the same number through Game:GetResist(), which this mod
+	already speaks on the island map. So the probe can check itself
+	against a fact it did not invent:
+
+	  1. memedit's own file says which offset to look at - no number
+	     hardcoded here, so this keeps working on another version
+	  2. the four bytes at that offset, taken from the very block the
+	     probe just read, must equal what GetResist says
+	  3. the whole-object search for that number must find it at that
+	     offset, among wherever else it sits
+
+	If all three hold, the probe is reading the right memory and
+	searching it correctly, and "the regions are not here" is worth
+	something. If any fails, the region answer is worthless and the log
+	says so instead.
+--]]
+function ITBMemProbe.control(bytes)
+	local offset, live = nil, nil
+
+	pcall(function()
+		local me = rawget(_G, "memedit")
+		local saved = me and me:loadAddressesFromFile() or nil
+		local entry = type(saved) == "table" and type(saved.game) == "table"
+			and saved.game.Resist or nil
+		if type(entry) == "table" then offset = tonumber(entry[1])
+		elseif type(entry) == "number" then offset = entry end
+	end)
+
+	pcall(function()
+		local game = rawget(_G, "Game")
+		if game ~= nil then live = game:GetResist() end
+	end)
+
+	if offset == nil then
+		LOG("ITB MemProbe: CONTROL cannot run - memedit has no stored offset "
+			.. "for grid defence on this version, so there is nothing known "
+			.. "to check the method against")
+		return nil
+	end
+	if type(live) ~= "number" then
+		LOGF("ITB MemProbe: CONTROL cannot run - the game did not answer "
+			.. "GetResist (%s)", tostring(live))
+		return nil
+	end
+
+	LOGF("ITB MemProbe: CONTROL - memedit says grid defence sits %d byte(s) "
+		.. "into the Game object, and the game says it is %d",
+		offset, live)
+
+	if offset + 4 > #bytes then
+		LOGF("ITB MemProbe: CONTROL FAILED - that offset is past the %d "
+			.. "byte(s) read", #bytes)
+		return false
+	end
+
+	local b1, b2, b3, b4 = string.byte(bytes, offset + 1, offset + 4)
+	local read = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+
+	if read ~= live then
+		LOGF("ITB MemProbe: CONTROL FAILED - the bytes there read %d, not "
+			.. "%d. The probe is not reading the memory it thinks it is, so "
+			.. "nothing else in this run means anything", read, live)
+		return false
+	end
+	LOGF("ITB MemProbe: CONTROL - the four bytes at %d read %d, the same as "
+		.. "the game says: the probe is reading the right memory",
+		offset, read)
+
+	--[[
+		And the search over those same bytes has to find it there. A
+		small number sits in a great many places in 64k, so the count is
+		not the point; whether the known offset is among them is.
+	--]]
+	local found, where = 0, false
+	for at = 1, #bytes - 3 do
+		local c1, c2, c3, c4 = string.byte(bytes, at, at + 3)
+		if c1 + c2 * 256 + c3 * 65536 + c4 * 16777216 == live then
+			found = found + 1
+			if at - 1 == offset then where = true end
+		end
+	end
+
+	if not where then
+		LOGF("ITB MemProbe: CONTROL FAILED - the search found %d as a "
+			.. "four-byte number in %d place(s), but not at %d, where it "
+			.. "demonstrably is. The search itself is wrong",
+			live, found, offset)
+		return false
+	end
+
+	LOGF("ITB MemProbe: CONTROL PASSED - %d sits in %d place(s) in the "
+		.. "object and %d is one of them. The probe reads the right memory "
+		.. "and the search finds a known value where it is known to be",
+		live, found, offset)
+	return true
+end
+
 -- ---------------------------------------------------------------- report
 
 local function finish(found, restore)
@@ -597,7 +719,19 @@ local function finish(found, restore)
 	local inside = #found.states > 0
 	local behind = #found.behind > 0
 	local states = inside or behind
-	local names  = (#found.inline + #found.pointed) > 0
+	local names  = (#found.inline + #found.pointed + found.namesBehind) > 0
+
+	--[[
+		2.13.37: a "nothing found" with no control behind it is not an
+		answer. See ITBMemProbe.control.
+	--]]
+	local prefix = ""
+	if found.control == false then
+		prefix = "The control failed, so this run proves nothing: the probe "
+			.. "could not read grid defence where memedit says it is. "
+	elseif found.control == nil then
+		prefix = "The control could not run, so take this with care. "
+	end
 
 	local verdict
 	if states and names then
@@ -619,13 +753,17 @@ local function finish(found, restore)
 			.. "any pointer it holds. Memedit cannot reach them as it stands."
 	end
 
-	LOGF("ITB MemProbe: ==== %d state hit(s) inside, %d behind a pointer, "
-		.. "%d name(s) written inside, %d name(s) pointed at ====",
-		#found.states, #found.behind, #found.inline, #found.pointed)
-	LOGF("ITB MemProbe: %s", verdict)
+	LOGF("ITB MemProbe: ==== control %s: %d state hit(s) inside, %d behind "
+		.. "a pointer, %d name(s) written inside, %d name(s) pointed at, "
+		.. "%d name(s) in a block behind a pointer ====",
+		(found.control == true) and "passed"
+			or (found.control == false) and "FAILED" or "did not run",
+		#found.states, #found.behind, #found.inline, #found.pointed,
+		found.namesBehind)
+	LOGF("ITB MemProbe: %s%s", prefix, verdict)
 
-	P.lastRun = verdict
-	ITBSpeech.say("Memory probe finished. " .. verdict
+	P.lastRun = prefix .. verdict
+	ITBSpeech.say("Memory probe finished. " .. prefix .. verdict
 		.. " The details are in the log.", false)
 end
 
@@ -667,7 +805,10 @@ function ITBMemProbe.run()
 		if n ~= nil and n > 0 then size = n end
 	end)
 
-	local found = { states = {}, behind = {}, inline = {}, pointed = {} }
+	local found = {
+		states = {}, behind = {}, inline = {}, pointed = {},
+		namesBehind = 0, control = nil,
+	}
 
 	readGame(dll, size, function(bytes, why, base)
 		if bytes == nil then
@@ -678,6 +819,13 @@ function ITBMemProbe.run()
 				.. tostring(why), false)
 			return
 		end
+
+		--[[
+			The control comes first: if the probe is not reading the
+			memory it thinks it is, nothing after this is worth
+			reading.
+		--]]
+		pcall(function() found.control = ITBMemProbe.control(bytes) end)
 
 		found.inline = findNamesInline(bytes, truth.names)
 
@@ -691,8 +839,9 @@ function ITBMemProbe.run()
 
 			local function behindPass()
 				findStatesByPointer(dll, bytes, truth.names, truth.states,
-					function(behindHits)
+					function(behindHits, nameCount)
 						found.behind = behindHits
+						found.namesBehind = tonumber(nameCount) or 0
 						finish(found, restore)
 					end)
 			end

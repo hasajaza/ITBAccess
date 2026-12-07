@@ -198,9 +198,11 @@ def behind(words, memory, readable=True):
     hits = []
     g.FIND_BEHIND(g.FAKE, words, L.table_from(["Old Earth Park"]),
                   L.table_from(STATES),
-                  lambda h: hits.append([(e.fromOffset, e.addr, e.offset,
-                                          e.stride) for e in h.values()]))
-    return (hits[0] if hits else []), list(g.logged.values())
+                  lambda h, n=None: hits.append(
+                      ([(e.fromOffset, e.addr, e.offset, e.stride)
+                        for e in h.values()], n)))
+    got, names = hits[0] if hits else ([], 0)
+    return got, list(g.logged.values()), names
 
 
 def block_at(addr, blob):
@@ -218,7 +220,8 @@ for k, v in enumerate(STATES):
     inner[100 + k * 4] = v
 inner[600:600 + 14] = b"Old Earth Park"
 
-hits, logged = behind(word(ADDR) + b"\x00" * 60, block_at(ADDR, bytes(inner)))
+hits, logged, names = behind(word(ADDR) + b"\x00" * 60,
+                             block_at(ADDR, bytes(inner)))
 check("an array behind a pointer is found",
       hits == [(0, ADDR, 100, 4)], repr(hits))
 check("...and the log names the pointer's offset and the address",
@@ -227,23 +230,26 @@ check("...and the log names the pointer's offset and the address",
 check("...and a name in the same block is reported too",
       any("Old Earth Park" in s and "byte(s) into the block" in s
           for s in logged), repr(logged))
+check("...and counted, so the verdict cannot call it zero",
+      names == 1, repr(names))
 
 empty = bytearray(b"\x77" * WIN)
-hits, logged = behind(word(ADDR) + b"\x00" * 60, block_at(ADDR, bytes(empty)))
+hits, logged, names = behind(word(ADDR) + b"\x00" * 60,
+                             block_at(ADDR, bytes(empty)))
 check("a readable block with nothing in it reports nothing", hits == [],
       repr(hits))
 check("...but says how many windows it read",
       any("window(s) of %d byte(s) read" % WIN in s for s in logged),
       repr(logged))
 
-hits, logged = behind(word(ADDR) + b"\x00" * 60,
-                      block_at(ADDR, bytes(inner)), readable=False)
+hits, logged, names = behind(word(ADDR) + b"\x00" * 60,
+                             block_at(ADDR, bytes(inner)), readable=False)
 check("an address memedit will not read is never read", hits == [],
       repr(hits))
 check("...and the log says none could be read",
       any("0 of them can be read" in s for s in logged), repr(logged))
 
-hits, logged = behind(b"\x05\x00\x00\x00" * 16, {})
+hits, logged, names = behind(b"\x05\x00\x00\x00" * 16, {})
 check("words too small to be an address are not followed", hits == [],
       repr(logged))
 
@@ -266,6 +272,80 @@ check("...and the log says where",
 
 hits, _ = find_inline(b"\x00" * 600, ["Remembrance Point"])
 check("a name that is not there is not claimed", hits == [], repr(hits))
+
+print("memprobe_test: the control, which decides whether to believe the rest")
+
+
+def control(blob, offset=49524, resist=7, haveOffset=True, haveGame=True):
+    """The shipped control, against memedit's own stored offset."""
+    L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L2.execute("""
+        logged = {}
+        function LOG(s) logged[#logged + 1] = s end
+        function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+        modApi = { scheduleHook = function(self, ms, fn) end }
+        ITBSpeech = { say = function() end }
+    """)
+    L2.execute(open(MODULE, encoding="utf-8").read())
+    gg = L2.globals()
+    gg.OFFSET, gg.RESIST = offset, resist
+    if haveOffset:
+        L2.execute("""
+            memedit = { loadAddressesFromFile = function()
+                return { game = { Resist = { OFFSET, 2, 0 } } }
+            end }
+        """)
+    else:
+        L2.execute("memedit = { loadAddressesFromFile = function() return {} end }")
+    if haveGame:
+        L2.execute("Game = { GetResist = function(self) return RESIST end }")
+    else:
+        L2.execute("Game = { GetResist = function(self) error('no') end }")
+    res = gg.ITBMemProbe.control(blob)
+    return res, list(gg.logged.values())
+
+
+def object_with(value, at, size=65535):
+    buf = bytearray(b"\x33" * size)
+    buf[at:at + 4] = int(value).to_bytes(4, "little")
+    return bytes(buf)
+
+
+got, logged = control(object_with(7, 49524))
+check("it passes when the bytes agree with the game", got is True, repr(got))
+check("...and says so in the log",
+      any("CONTROL PASSED" in s for s in logged), repr(logged[-1:]))
+check("...naming the offset memedit gave it",
+      any("49524 byte(s) into the Game object" in s for s in logged),
+      repr(logged[:1]))
+
+got, logged = control(object_with(9, 49524), resist=7)
+check("it fails when the bytes disagree", got is False, repr(got))
+check("...and says the probe is not reading the right memory",
+      any("not reading the memory it thinks" in s for s in logged),
+      repr(logged))
+
+got, logged = control(object_with(7, 49524), haveOffset=False)
+check("no stored offset means it cannot run", got is None, repr(got))
+check("...and the log says there is nothing known to check against",
+      any("nothing known" in s for s in logged), repr(logged))
+
+got, logged = control(object_with(7, 49524), haveGame=False)
+check("no GetResist means it cannot run", got is None, repr(got))
+check("...and the log says the game did not answer",
+      any("did not answer GetResist" in s for s in logged), repr(logged))
+
+got, logged = control(object_with(7, 100, size=1024), offset=70000)
+check("an offset past the block read fails", got is False, repr(got))
+check("...and says it is past the bytes read",
+      any("past the" in s for s in logged), repr(logged))
+
+got, logged = control(object_with(0, 49524), resist=0)
+check("a grid defence of zero still controls",
+      got is True, repr(got))
+check("...and the log says how many places hold it, not just one",
+      any("place(s) in the object and 49524 is one of them" in s
+          for s in logged), repr(logged[-1:]))
 
 print("memprobe_test: what it searches for, and when it refuses")
 
