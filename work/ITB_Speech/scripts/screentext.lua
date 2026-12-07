@@ -106,6 +106,23 @@ function ITBScreenText.gridDefence(text)
 		line = line .. ". Overpowering is at its maximum"
 	end
 
+	--[[
+		2.13.45: the parts are kept, because this is the GAME'S OWN
+		figure for grid defence and the island map needs it.
+
+		His 18:44 log had the two answers side by side:
+
+		    grid defence is 0 per cent, from the game's own GetResist
+		    grid defense 15 = base 15, overpower 0, pilot 0
+
+		so he was told nought per cent and then fifteen. The tooltip is
+		the game writing its own number on the screen; it wins.
+	--]]
+	ITBScreenText.lastGrid = {
+		base = base, over = over, pilot = pilot, total = total,
+		at = os.clock(),
+	}
+
 	LOGF("ITB ScreenText: grid defense %d = base %s, overpower %s, pilot %s",
 		total, tostring(base), tostring(over), tostring(pilot))
 	return line .. "."

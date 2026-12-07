@@ -742,11 +742,11 @@ local function amountFor(name)
 
 			(modLoaderExtensions/mods/memedit/functions/game.lua)
 
-			Grid defence IS the resist percentage. So the figure comes
-			from the game's own memory when memedit has calibrated, and
-			the tooltip stays as the fallback for when it has not -
-			memedit:require() raises on an uncalibrated load, which is
-			what the pcall is for.
+			2.13.45: and that getter does NOT return the figure the
+			game draws. His 18:44 log has GetResist at 0 with the
+			panel at 15, base 15. So the panel is the answer and this
+			is kept only to be compared with it in the log. See the
+			note at the read itself.
 		--]]
 		--[[ A percentage, so 0 to 100 and nothing else. memedit reads an
 		     address, and an address read on a screen the scan was never
@@ -754,10 +754,55 @@ local function amountFor(name)
 		     range is not grid defence and the tooltip is asked instead.
 		     Saying a wrong number confidently is worse than saying none. --]]
 		local ok, v = pcall(function() return Game:GetResist() end)
-		if ok and type(v) == "number" and v >= 0 and v <= 100 then
+		local resist = (ok and type(v) == "number") and v or nil
+
+		--[[
+			2.13.45: GETRESIST IS NOT THE NUMBER ON THE SCREEN.
+
+			"why I get 0% on grid diffence 0% grid diffence 15%?!!"
+
+			His 18:44 log, one second apart:
+
+			    grid defence is 0 per cent, from the game's own GetResist
+			    Base Defense: 15 | Overpower Bonus: +0 / 25 (Next: +2)
+			      | Pilot Bonus: +0
+			    grid defense 15 = base 15, overpower 0, pilot 0
+
+			The comment above this block claimed grid defence IS the
+			resist percentage. It is not: GetResist answered 0 while the
+			game's own panel said fifteen, with fifteen of it base. The
+			memory probe's control had already shown the reading itself
+			is sound - the four bytes memedit points at match GetResist
+			exactly - so the number is read correctly and means
+			something narrower than the total.
+
+			Whatever it means, the game writes its own figure on the
+			screen, and the screen wins. So the tooltip's total is said
+			when the mod has read one, and GetResist is no longer
+			announced as a percentage. It is still written to the log
+			beside the parts, so the next run with an overpower bonus on
+			the grid settles what it counts - and then it can be added
+			to the base for a live total.
+		--]]
+		local grid = nil
+		pcall(function()
+			grid = ITBScreenText and ITBScreenText.lastGrid or nil
+		end)
+		if type(grid) == "table" and type(grid.total) == "number" then
 			LOGF("ITB IslandMap: grid defence is %d per cent, from the "
-				.. "game's own GetResist", v)
-			return string.format("%d per cent grid defence", v)
+				.. "game's own panel (base %s, overpower %s, pilot %s); "
+				.. "GetResist says %s",
+				grid.total, tostring(grid.base), tostring(grid.over),
+				tostring(grid.pilot), tostring(resist))
+			return string.format("%d per cent grid defence", grid.total)
+		end
+
+		if resist ~= nil then
+			LOGF("ITB IslandMap: GetResist says %s, which is not the "
+				.. "figure on the screen and is not said as one. The "
+				.. "panel has not been read yet this run, so it answers "
+				.. "in a moment", tostring(resist))
+			return nil
 		end
 		LOGF("ITB IslandMap: GetResist did not answer (%s), so grid "
 			.. "defence is read from the tooltip", tostring(v))

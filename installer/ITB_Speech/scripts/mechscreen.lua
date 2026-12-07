@@ -4377,6 +4377,7 @@ end
 function ITBMechScreen.sayCoresShort()
 	if ITBSpeech.readCores == nil then return end
 	ITBSpeech.readCores(function(n)
+		if n == nil then n = savedCores() end
 		if n == nil or not M.active then return end
 		if n == 0 then
 			ITBSpeech.say("No spare cores to install.", false)
@@ -4442,11 +4443,51 @@ function ITBMechScreen.storagePager()
 	return #lit > 0, lit, off
 end
 
+--[[
+	2.13.45: THE SAVED COUNT, FOR WHEN THE BAR WILL NOT READ.
+
+	His 18:56 log, right after he pressed Install:
+
+	    reactor cores on screen reads '' (anchored box)
+	    reactor cores on screen reads '' (measured box)
+	    the core count could not be read from the top bar
+
+	Both boxes came back empty, so nothing at all was said about a core
+	he had just spent. SquadData carried the answer the whole time - the
+	island map's own dump that minute says cores=1.
+
+	The saved count is NOT a replacement for the bar. 2.10.9's reasoning
+	below still stands: SquadData does not move while this screen is
+	open, so it cannot say whether a press did anything. But a number
+	that is right as of the moment the screen opened beats silence, and
+	it is said as what it is.
+--]]
+local function savedCores()
+	local sd = squad()
+	if sd == nil then return nil end
+	local n = tonumber(rawget(sd, "cores"))
+	if n == nil or n < 0 or n > 99 then return nil end
+	return n
+end
+
 function ITBMechScreen.sayCores(prefix, before)
 	if ITBSpeech.readCores == nil then return end
 	ITBSpeech.readCores(function(n)
 		if n == nil then
 			LOG("ITB MechScreen: the core count could not be read from the top bar")
+			local saved = savedCores()
+			if saved == nil or not M.active then return end
+			LOGF("ITB MechScreen: the saved squad says %d core(s), so that "
+				.. "is said instead of nothing", saved)
+			if saved == 0 then
+				ITBSpeech.say("The core count could not be read from the "
+					.. "top bar. The saved squad had none spare when this "
+					.. "screen opened.", false)
+			else
+				ITBSpeech.sayf("The core count could not be read from the "
+					.. "top bar. The saved squad had %d spare when this "
+					.. "screen opened.", saved)
+			end
 			return
 		end
 		LOGF("ITB MechScreen: %d core%s left to spend%s", n, (n == 1) and "" or "s",
