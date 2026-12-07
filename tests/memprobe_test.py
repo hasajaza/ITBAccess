@@ -62,9 +62,11 @@ check("every state it reports comes from a stride it names",
 def harness():
     """The probe's constants and its two searches, as shipped."""
     start = src.index("-- memedit's own cap")
+    global SLICE
     end = src.index("-- ------------------------------"
                      "---------------------------------- report")
     slice_ = src[start:end]
+    SLICE = slice_
     L = lua51.LuaRuntime(unpack_returned_tuples=True)
     L.execute("""
         logged = {}
@@ -80,6 +82,7 @@ def harness():
 %s
         STRIDES, FIND_STATES, FIND_INLINE = strides, findStates, findNamesInline
         IN_BLOCK, FIND_BEHIND = statesInBlock, findStatesByPointer
+        VECTORS = findVectorTriples
         WINDOW_SIZE = WINDOW
     """ % slice_)
     return L, L.globals()
@@ -284,20 +287,34 @@ NAME_IN = 64        # where the name sits inside a region struct
 STATE_IN = 16       # and where its state sits
 
 
-def region_array(states, stateIn=STATE_IN, withNames=8):
-    """Eight region structs, as the game might lay them out."""
+def put32(mem, at, value):
+    for k in range(4):
+        mem[at + k] = (value >> (8 * k)) & 0xFF
+
+
+def region_array(states, stateIn=STATE_IN, withNames=8, sso=True, skip=()):
+    """Eight region structs, as the game might lay them out: the name a
+    std::string that keeps its characters in place, so its length sits
+    16 bytes past them and its capacity, 15, four bytes after that."""
     mem = {}
     for i in range(8):
         at = BASE + i * STRUCT
         if stateIn is not None:
             mem[at + stateIn] = states[i]
-        if i < withNames:
+        if i < withNames and i not in skip:
             for k, ch in enumerate(NAMES[i].encode()):
                 mem[at + NAME_IN + k] = ch
+            # A name of 16 characters or more cannot be kept in place:
+            # its characters would run over the length field. That is
+            # why "Renovation Complex" is the odd one out in his logs.
+            if sso and len(NAMES[i]) <= 15:
+                put32(mem, at + NAME_IN + 16, len(NAMES[i]))
+                put32(mem, at + NAME_IN + 20, 15)
     return mem
 
 
-def dig(memory, anchorRegion=2, states=None, named=None, noGuard=False):
+def dig(memory, anchorRegion=2, states=None, named=None, noGuard=False,
+        extraAnchors=()):
     """The shipped dig, against a planted array."""
     L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
     L2.execute("""
@@ -343,44 +360,82 @@ def dig(memory, anchorRegion=2, states=None, named=None, noGuard=False):
         gg.ANCHORS[1] = L2.table_from(
             {"addr": BASE + anchorRegion * STRUCT + NAME_IN,
              "name": NAMES[anchorRegion]})
+    for i, (addr, name) in enumerate(extraAnchors):
+        gg.ANCHORS[len(gg.ANCHORS) + 1] = L2.table_from(
+            {"addr": addr, "name": name})
     if noGuard:
         L2.execute("FAKE.debug.isAddrNotPointer = nil")
     out = []
     gg.ITBMemProbe.dig(gg.FAKE, gg.TRUTH, gg.ANCHORS,
-                       lambda laidOut: out.append(laidOut))
-    return (out[0] if out else None), list(gg.logged.values())
+                       lambda *a: out.append(a))
+    return (out[0] if out else (None,)), list(gg.logged.values())
 
 
-laid, logged = dig(region_array(STATES))
-check("all eight names in one stretch are reported as such",
-      laid is True and any("ALL EIGHT NAMES ARE IN THIS STRETCH" in s
-                           for s in logged), repr(logged[-3:]))
+res, logged = dig(region_array(STATES))
+check("all eight regions in one stretch are reported as such",
+      res[0] is True and any("ALL EIGHT REGIONS ARE IN THIS STRETCH" in s
+                             for s in logged), repr(logged[-3:]))
+check("...and the count, the struct count and the find come back",
+      res[1:] == (8, 7, True), repr(res))
 check("...and the one distance that holds every state is found",
-      any("THE STATE IS a byte -48 byte(s) from each name: all 8" in s
-          for s in logged), repr([s for s in logged if "STATE IS" in s]))
-check("...and the names are listed in address order with their gaps",
-      any("the names in address order" in s and "(+256)" in s
+      any("THE STATE IS a byte -48 byte(s) from each region's name: all 8"
+          in s for s in logged),
+      repr([s for s in logged if "STATE IS" in s]))
+check("...and the regions are listed in address order with their gaps",
+      any("the regions in address order" in s and "(+256)" in s
           for s in logged),
       repr([s for s in logged if "address order" in s]))
 check("...and each region's name is logged with its address",
-      sum(1 for s in logged if "DIG   region" in s) == 8,
-      repr(sum(1 for s in logged if "DIG   region" in s)))
+      sum(1 for s in logged if "DIG   region" in s and " at 0x" in s) == 8,
+      repr([s for s in logged if "DIG   region" in s][:2]))
+check("...and each short name is shown to be a std::string field",
+      sum(1 for s in logged
+          if "a std::string, so this is a field" in s) == 7,
+      repr([s for s in logged if "std::string" in s][:2]))
+check("...while the one too long to be kept in place is not",
+      any('"Renovation Complex" (18 chars)' in s
+          and "not a std::string of the expected shape" in s
+          for s in logged),
+      repr([s for s in logged if "Renovation" in s][:2]))
+check("...with how many carried the string's own length and capacity",
+      any("7 of 8 position(s) carry a std::string" in s for s in logged),
+      repr([s for s in logged if "position(s) carry" in s]))
+check("...and the raw bytes around every name go into the log",
+      sum(1 for s in logged if "DUMP region" in s) == 8,
+      repr([s for s in logged if "DUMP region" in s][:1]))
+check("...dumped from 64 bytes before the name, 176 bytes in all",
+      all("the name starts 64 byte(s) in: " in s
+          and len(s.split("in: ")[1]) == 177 * 2
+          for s in logged if "DUMP region" in s),
+      repr([len(s.split("in: ")[1]) for s in logged
+            if "DUMP region" in s][:3]))
 
-laid, logged = dig(region_array(STATES, stateIn=None))
+res, logged = dig(region_array(STATES, sso=False))
+check("a name with no length and capacity beside it is not called a field",
+      any("not a std::string of the expected shape" in s for s in logged)
+      and res[2] == 0, repr(res))
+
+res, logged = dig(region_array(STATES, stateIn=None))
 check("names together but no state field is said plainly",
-      laid is True and any("no single distance from each name holds the "
-                           "states" in s for s in logged), repr(logged[-2:]))
+      res[0] is True and any("no single distance from each region's name "
+                             "holds every state" in s for s in logged),
+      repr(logged[-2:]))
+check("...and the closest distance is reported, with how many it got",
+      any("The closest was" in s and "of them held their own state" in s
+          for s in logged),
+      repr([s for s in logged if "closest" in s]))
+check("...and no state found is handed back", res[3] is False, repr(res))
 
-laid, logged = dig(region_array(STATES, withNames=7))
-check("seven names out of eight is still worth testing",
-      laid is True and any("7 of the eight names are here" in s
-                           for s in logged), repr(logged[:3]))
+res, logged = dig(region_array(STATES, withNames=7))
+check("seven regions out of eight is still worth testing",
+      res[0] is True and any("7 of the eight regions are here" in s
+                             for s in logged), repr(logged[:3]))
 check("...and the state test says how many it checked",
       any("all 7 of them hold their own state" in s for s in logged),
       repr([s for s in logged if "STATE IS" in s]))
 
-laid, logged = dig(region_array(STATES, withNames=5))
-check("five names is too few to mean anything", laid is False,
+res, logged = dig(region_array(STATES, withNames=5))
+check("five regions is too few to mean anything", res[0] is False,
       repr(logged[-1:]))
 
 def pointer_array(states):
@@ -393,15 +448,16 @@ def pointer_array(states):
         where = strings + i * 96                # its name, allocated apart
         for k, ch in enumerate(NAMES[i].encode()):
             mem[where + k] = ch
-        for k in range(4):                      # the pointer to it
-            mem[at + 8 + k] = (where >> (8 * k)) & 0xFF
+        put32(mem, at + 8, where)               # the pointer to it
+        put32(mem, at + 8 + 16, len(NAMES[i]))  # its length
+        put32(mem, at + 8 + 20, 31)             # and the room it has
         mem[at + 4] = states[i]                 # and the state
     return mem
 
 
-laid, logged = dig(pointer_array(STATES), anchorRegion=None)
+res, logged = dig(pointer_array(STATES), anchorRegion=None)
 check("pointers to the names are found and listed",
-      any("of those names are pointed at" in s for s in logged),
+      any("of those positions are pointed at" in s for s in logged),
       repr([s for s in logged if "pointed at" in s]))
 check("...and the state beside each pointer is found at one distance",
       any("byte(s) from each pointer to a name: all 8" in s
@@ -412,19 +468,140 @@ check("...with the pointers evenly spaced, which the log shows",
           for s in logged),
       repr([s for s in logged if "pointers to them" in s]))
 
-laid, logged = dig({})
-check("nothing readable at all is not a layout", laid is False, repr(laid))
+res, logged = dig({})
+check("nothing readable at all is not a layout", res[0] is False,
+      repr(res))
 
-laid, logged = dig(region_array(STATES), noGuard=True)
+res, logged = dig(region_array(STATES), noGuard=True)
 check("with no guard to ask, it reads nothing rather than risk the game",
-      laid is False, repr(laid))
+      res[0] is False, repr(res))
 check("...and counts the whole span as unreadable",
       any("49152 byte(s) unreadable" in s for s in logged), repr(logged[:2]))
 
-laid, logged = dig(region_array(STATES), anchorRegion=0)
+res, logged = dig(region_array(STATES), anchorRegion=0)
 check("any of the eight names works as the anchor",
-      laid is True and any("THE STATE IS a byte -48" in s for s in logged),
-      repr(logged[-2:]))
+      res[0] is True and any("THE STATE IS a byte -48" in s
+                             for s in logged), repr(logged[-2:]))
+
+# ---- the long name: in its own block, with the struct holding a pointer
+LONG_AT = BASE + 0x4000
+LONG = 2            # "Renovation Complex", the only name over 15 chars
+
+
+def array_with_long_name(states):
+    """Seven names written in place and the eighth, too long for a
+    std::string to keep, in a block of its own - which is what his
+    18:05 log shows the game actually doing."""
+    mem = region_array(states, skip=(LONG,))
+    for k, ch in enumerate(NAMES[LONG].encode()):
+        mem[LONG_AT + k] = ch
+    at = BASE + LONG * STRUCT + NAME_IN
+    put32(mem, at, LONG_AT)
+    put32(mem, at + 16, len(NAMES[LONG]))
+    put32(mem, at + 20, 23)
+    return mem
+
+
+res, logged = dig(array_with_long_name(STATES), anchorRegion=0,
+                  extraAnchors=((LONG_AT, NAMES[LONG]),))
+check("a name kept in its own block is still found by its pointer",
+      any("is not written here, but a pointer to it" in s for s in logged),
+      repr([s for s in logged if "pointer to it" in s]))
+check("...so all eight regions are counted", res[1] == 8, repr(res))
+check("...and the state is still found at the same distance",
+      res[3] is True and any("all 8 of them hold their own state" in s
+                             for s in logged),
+      repr([s for s in logged if "STATE IS" in s]))
+check("...and its own block is seen to be a std::string too",
+      any('"Renovation Complex" (18 chars, in its own block)' in s
+          and "a std::string, so this is a field" in s for s in logged),
+      repr([s for s in logged if "in its own block" in s]))
+
+print("memprobe_test: an array the Game object owns")
+
+
+def le(v):
+    return bytes([(v >> (8 * k)) & 0xFF for k in range(4)])
+
+
+def vectors(blob, elements=None, named=None):
+    """The shipped vector pass. elements is what sits at the vector's
+    begin; named maps an address to the string behind it."""
+    L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L2.execute("""
+        logged = {}
+        function LOG(s) logged[#logged + 1] = s end
+        function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+        ITBMemProbe = {}
+        modApi = { scheduleHook = function(self, ms, fn) fn() end }
+    """)
+    L2.execute("""
+        local P = ITBMemProbe
+%s
+        VECTORS = findVectorTriples
+    """ % SLICE)
+    gg = L2.globals()
+    gg.ELEMENTS = L2.table_from(
+        {ELEM_AT + i: b for i, b in enumerate(elements or b"")})
+    gg.NAMED = L2.table_from({a: n for a, n in (named or {}).items()})
+    L2.execute("""
+        FAKE = { debug = {
+            getAddrByte = function(a)
+                local b = ELEMENTS[a]
+                if b == nil then error("access violation at " .. a) end
+                return b
+            end,
+            isAddrNotPointer = function(a, size)
+                return ELEMENTS[a] == nil
+            end,
+            getAddrValue = function(a) return NAMED[a] end,
+        } }
+    """)
+    out = []
+    gg.VECTORS(gg.FAKE, blob, L2.table_from(NAMES),
+               lambda n: out.append(n))
+    return (out[0] if out else None), list(gg.logged.values())
+
+
+ELEM_AT = 0x1bd0fe48
+# His own triple: Game offsets 504, 508 and 512, eight elements apart.
+blob = (b"\x00" * 504 + le(ELEM_AT) + le(ELEM_AT + 32) + le(ELEM_AT + 36)
+        + b"\x00" * 2000)
+named = {ELEM_AT + 0x100 + i * 4: NAMES[i] for i in range(8)}
+elements = b"".join(le(ELEM_AT + 0x100 + i * 4) for i in range(8))
+count, logged = vectors(blob, elements=elements, named=named)
+check("three addresses in a row are read as a vector",
+      any("offset 504 (0x1f8): begins 0x1bd0fe48, ends 0x1bd0fe68" in s
+          for s in logged),
+      repr([s for s in logged if "offset 504" in s][:1]))
+check("...and eight elements are called out as the region count",
+      any("8 element(s)" in s and "eight, like the regions" in s
+          for s in logged),
+      repr([s for s in logged if "element(s)" in s][:1]))
+check("...and its elements are followed and named",
+      count == 8 and all(("A REGION NAME" in s) for s in logged
+                         if "offset 504 holds" in s),
+      repr([s for s in logged if "holds" in s][:1]))
+
+count, logged = vectors(b"\x00" * 2000)
+check("a Game object with no such triple claims none",
+      count == 0 and any("0 place(s)" in s for s in logged),
+      repr([s for s in logged if "VECTOR" in s][:1]))
+
+short = (b"\x00" * 100 + le(ELEM_AT) + le(ELEM_AT + 12) + le(ELEM_AT + 12)
+         + b"\x00" * 500)
+count, logged = vectors(short)
+check("a triple of another size is written down but not followed",
+      count == 0 and any("3 element(s)" in s for s in logged)
+      and any("none of them holds eight" in s for s in logged),
+      repr([s for s in logged if "element(s)" in s][:1]))
+
+elements_unreadable = None
+count, logged = vectors(blob)
+check("elements that cannot be read are said to be unreadable, not guessed",
+      count == 0 and any("its elements could not be read" in s
+                         for s in logged),
+      repr([s for s in logged if "could not be read" in s]))
 
 print("memprobe_test: the control, which decides whether to believe the rest")
 
