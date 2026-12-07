@@ -689,7 +689,17 @@ local function readPictureNumber(name)
 				if saved ~= nil then
 					LOGF("ITB IslandMap: the saved squad answers instead - %s",
 						saved)
-					ITBSpeech.say(saved, false)
+					--[[
+						2.13.47: with the reason, when the companion has
+						just reported that it could not capture the
+						screen at all. That is a different thing from a
+						box the engine could not make sense of, and it
+						is the thing that was happening in his 20:28
+						session from its first reading to its last.
+					--]]
+					local why = ""
+					if ITBSpeech.blankTail ~= nil then why = ITBSpeech.blankTail() end
+					ITBSpeech.sayf("%s%s", saved, why)
 				end
 				return
 			end
