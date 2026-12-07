@@ -112,26 +112,6 @@ local PANEL_BANNERS = {
 }
 
 --[[
-	What each banner MEANS, as against which one outranks which above.
-
-	2.13.34: moved up here from beside panelVerdict, where it used to
-	live. The panel reader is 1000 lines above that and needs it to tell
-	two banners that agree - "Vek Threat Detected!" and "Defensive
-	Shields Active!", which one region draws together - from two that
-	cannot both be this region's. A local declared down there would be a
-	nil global up here, which is the trap that has cost five bugs
-	already.
---]]
-local BANNER_MEANS = {
-	Mission_Failed = "destroyed",
-	Mission_None   = "none",
-	Mission_Final  = "mission",
-	Mission_Hard   = "mission",
-	Mission_Normal = "mission",
-	Mission_Easy   = "mission",
-}
-
---[[
 	2.11.70: ask the game something without the answer being recorded as
 	text on screen.
 
@@ -2356,33 +2336,6 @@ local function items()
 					end
 					label = label .. ", the screen says " .. words
 				end
-
-				--[[
-					2.13.34: AND THE REST OF WHAT THE PANEL SAID.
-
-					"now I did't get the message there is a shield
-					active" - because a shielded region's panel draws
-					Mission_Normal and Mission_Easy together, the mod
-					claimed both so the reader would not repeat them,
-					and then named only the verdict. See the panel
-					reader, which now keeps the ones that did not win
-					the ranking.
-
-					Appended whether or not the line above ran: this
-					region's label was usually rebuilt from the verdict,
-					which is the one case 2.11.74 deliberately leaves
-					without "the screen says".
-				--]]
-				local rest = I.alsoSaid and I.alsoSaid[index]
-				if type(rest) == "table" and ITBScreenText ~= nil then
-					for _, id in ipairs(rest) do
-						local w = ITBScreenText.raw(id)
-						if type(w) == "string" and w ~= "" and w ~= id
-							and not label:find(w, 1, true) then
-							label = label .. ", " .. w
-						end
-					end
-				end
 			end
 
 
@@ -3132,44 +3085,6 @@ local function focusItem(isRetry)
 					-- One table for the whole file; see PANEL_BANNERS.
 					local banner = nil
 					local RANK = PANEL_BANNERS
-					--[[
-						2.13.34: EVERY BANNER THE PANEL DREW, NOT JUST
-						THE ONE THAT OUTRANKS THE REST.
-
-						    "now I did't get the message there is a
-						     shield active"
-
-						His 15:45 log, one region, three lines:
-
-						    15:45:17  claimed 5 panel id(s) for Region at
-						              the left, middle, lower, mission
-						              available
-						    15:45:23  text on screen: Mission_Easy=
-						              Defensive Shields Active! |
-						              Mission_Normal=Vek Threat Detected!
-						    15:46:25  ids Bonus_Simple_Kill_Five
-						              Mission_Normal Mission_Easy
-						              Bonus_Objetives_Title
-
-						One region's panel draws BOTH banners. Only the
-						rank winner was kept, and Mission_Normal,
-						Mission_Hard and Mission_Easy all rank 3, so
-						which one won was down to the order pairs()
-						happened to walk. Either way the mod claimed all
-						five ids so the reader would not repeat them, and
-						then said only "mission available" - so the
-						shield was taken off the screen and never put
-						back. At 15:46:24, the one time the mod did not
-						claim, the reader said it in full: "Vek Threat
-						Detected! | Defensive Shields Active!".
-
-						So the others are kept beside the winner now.
-						The verdict is still the winner's - two banners
-						that both mean "mission" cannot disagree about
-						that - and the words of the rest are read out
-						with the region.
-					--]]
-					local alsoSaid = {}
 
 					for id, entry in pairs(ITBScreenText.prev) do
 						-- Did a panel appear at all? Independent of who
@@ -3188,111 +3103,14 @@ local function focusItem(isRetry)
 								map draws for every region at once.
 							--]]
 							local r = RANK[id]
-							if r ~= nil then
-								alsoSaid[#alsoSaid + 1] = id
-								if banner == nil or r > RANK[banner] then
-									banner = id
-								end
+							if r ~= nil and (banner == nil or r > RANK[banner]) then
+								banner = id
 							end
-						end
-					end
-
-					--[[
-						2.13.33: A BANNER THE READER HAS ALREADY SEEN IS
-						STILL THIS REGION'S.
-
-						His 10:58 sweep, eight regions walked on a brand
-						new island, in the order the arrows take them:
-
-						    10:58:38  region=4 banner=Mission_Normal
-						    10:58:46  region 5 - no banner line at all
-						    10:58:50  region=7 banner=Mission_None
-						    10:58:54  regions 1, 0, 2, 3, 6 - nothing
-						    10:59:15  playable regions=0
-
-						Region 4 was captured because its banner text was
-						new. Region 5 draws the same "Vek Threat
-						Detected!" and the panel never came down between
-						two neighbours, so neither test above could see
-						it: the text had not changed and firstSeen was
-						region 4's. Region 7 was new again, and then the
-						five "No Vek Detected" regions after it were
-						invisible for the same reason.
-
-						So the island he had just arrived at reported no
-						playable region anywhere, while the game was
-						drawing a threat banner on two of them.
-
-						The test above asks "is this text new". The
-						honest question when that comes back empty is "is
-						a banner on screen at all", because the game
-						draws a region panel only for the region under
-						the cursor - the F10 sweep at 10:58:34, with
-						nothing hovered, lists no Mission id on screen,
-						and the one at 11:13:19, hovering a secured
-						region, lists exactly Mission_None. The cursor
-						has been on this region since I.hoverAt and the
-						poll above has already waited for its panel.
-
-						Two guards keep it honest. It only runs when the
-						test above found nothing, so no region that works
-						today changes. And it needs exactly one banner on
-						screen: with two, there is no telling which is
-						this region's, and a wrong verdict would offer
-						him a region with nothing to fight - the 2.11.57
-						complaint - which is worse than no verdict.
-					--]]
-					if banner == nil and it.kind == "region" and it.index
-						and ITBScreenText.visible ~= nil then
-						--[[
-							2.13.34: and more than one banner on screen
-							is not by itself a reason to refuse.
-
-							2.13.33 wanted exactly one, on the grounds
-							that two could not both be this region's. His
-							15:45:23 sweep says otherwise: Mission_Easy
-							and Mission_Normal, on screen together, one
-							region's panel. What matters is whether they
-							AGREE - both mean "mission" - because the
-							verdict is the only thing claimed from them.
-							Two that disagree still buy nothing: one of
-							them belongs to the region the cursor left,
-							and there is no telling which.
-						--]]
-						local seen, means, split = {}, nil, false
-						for id in pairs(RANK) do
-							if ITBScreenText.visible(id) then
-								seen[#seen + 1] = id
-								local m = BANNER_MEANS[id]
-								if means == nil then means = m
-								elseif means ~= m then split = true end
-							end
-						end
-						if #seen > 0 and not split then
-							for _, id in ipairs(seen) do
-								alsoSaid[#alsoSaid + 1] = id
-								if banner == nil
-									or RANK[id] > RANK[banner] then
-									banner = id
-								end
-							end
-							LOGF("ITB IslandMap: %s - no banner was new, but "
-								.. "%s on screen while the cursor is on this "
-								.. "region, all meaning %s, so %s is this "
-								.. "region's", tostring(it.name),
-								table.concat(seen, " and "), tostring(means),
-								tostring(banner))
-						elseif split then
-							LOGF("ITB IslandMap: %s - the banners on screen "
-								.. "(%s) do not agree, so none is claimed for "
-								.. "this region", tostring(it.name),
-								table.concat(seen, " and "))
 						end
 					end
 
 					if banner ~= nil and it.kind == "region" and it.index then
-						ITBIslandMap.rememberBanner(it.index, banner, it.state,
-							alsoSaid)
+						ITBIslandMap.rememberBanner(it.index, banner, it.state)
 						-- V15: correct the focused navigation entry immediately,
 						-- rather than waiting for another arrow press or a reload.
 						local verdict = ITBIslandMap.panelVerdict(it.index)
@@ -4286,9 +4104,14 @@ end
 	for it; "destroyed" and "none" mean it drew the banner that says
 	there is nothing to fight.
 --]]
--- Declared beside PANEL_BANNERS, far above: the panel reader needs it
--- and a local declared here would be a nil global up there.
--- See ITBIslandMap.panelVerdict, just below.
+local BANNER_MEANS = {
+	Mission_Failed = "destroyed",
+	Mission_None   = "none",
+	Mission_Final  = "mission",
+	Mission_Hard   = "mission",
+	Mission_Normal = "mission",
+	Mission_Easy   = "mission",
+}
 
 -- Observations are valid only for the current presentation of the map.
 -- Re-entering the map (including Main Menu -> Continue) can change region
@@ -4301,7 +4124,6 @@ local function clearPanelObservations(reason)
     end
     I.bannerFor = here
     I.banners = {}
-    I.alsoSaid = {}
     LOGF("ITB REGION DIAG: cleared panel observations (%s) island=%s",
         tostring(reason), tostring(I.bannerFor))
 end
@@ -4327,34 +4149,15 @@ local function checkPanelDataGeneration()
     end
 end
 
-function ITBIslandMap.rememberBanner(index, banner, state, alsoSaid)
+function ITBIslandMap.rememberBanner(index, banner, state)
 	local here = tostring(islandIndex())
 	if I.bannerFor ~= here then
 		-- Region indices mean something else on the next island, so what
 		-- was learned about them goes with it. regionObjs rides along.
 		I.bannerFor, I.banners, I.regionObjs = here, {}, {}
-		I.alsoSaid = {}
 	end
 	local was = I.banners[index]
 	I.banners[index] = banner
-	--[[
-		2.13.34: the other banners the same panel drew, so the region
-		can be read out with all of them. The winner is still the only
-		one the verdict comes from; see the panel reader above.
-	--]]
-	if I.alsoSaid == nil then I.alsoSaid = {} end
-	if type(alsoSaid) == "table" then
-		local rest = {}
-		for _, id in ipairs(alsoSaid) do
-			if id ~= banner then rest[#rest + 1] = id end
-		end
-		I.alsoSaid[index] = (#rest > 0) and rest or nil
-		if #rest > 0 then
-			LOGF("ITB IslandMap: region %s - the panel also drew %s, which "
-				.. "goes with it when it is read out", tostring(index),
-				table.concat(rest, " and "))
-		end
-	end
     if was ~= banner then
         local rd = rawget(_G, "RegionData")
         local r = type(rd) == "table" and rd["region" .. tostring(index)] or nil
