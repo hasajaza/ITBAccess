@@ -5022,6 +5022,15 @@ function ITBMechScreen.closeByClick()
 	end)
 end
 
+--[[
+	2.13.43: whether this screen is up, for anything that needs to know
+	from outside. Read-only: it reports M.active and changes nothing.
+	The memory probe uses it to decide which question Shift+F4 asks.
+--]]
+function ITBMechScreen.isOpen()
+	return M.active == true
+end
+
 function ITBMechScreen.install()
 	modApi.events.onFrameDrawStart:subscribe(function()
 		pcall(function()

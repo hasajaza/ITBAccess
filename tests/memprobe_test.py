@@ -758,6 +758,135 @@ check("with no region object at all it says so and stops",
               for s in gg.logged.values()),
       repr(list(gg.logged.values())))
 
+print("memprobe_test: the mech screen - is a mech a C++ object here?")
+
+MECH_AT = 0x3b000000
+
+
+def mech(pawns=("userdata",), fields=None, placeable=True, readable=True,
+         memory=None, snap=None, getPawn=True, board=False):
+    """The shipped mech pass. pawns says what Game:GetPawn hands back,
+    fields what the saved record carries."""
+    L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L2.execute("""
+        logged = {}
+        function LOG(s) logged[#logged + 1] = s end
+        function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+        said = {}
+        ITBSpeech = { say = function(s) said[#said + 1] = s end }
+        ITBMemProbe = {}
+        modApi = { scheduleHook = function(self, ms, fn) fn() end }
+    """)
+    L2.execute("local P = ITBMemProbe\n%s" % SLICE)
+    gg = L2.globals()
+    gg.MEMORY = L2.table_from(memory or {})
+    gg.ADDR_OF = L2.eval("{}")
+    gg.PLACEABLE, gg.READABLE = placeable, readable
+    gg.LO, gg.HI = MECH_AT, MECH_AT + 3 * 0x1000
+
+    # the three saved records, and what the game hands back for each
+    gg.SquadData = L2.eval("{}")
+    for i in range(3):
+        row = L2.eval("{ health = 3, move = 4, type = 'PunchMech' }")
+        if fields:
+            for k, v in fields.items():
+                row[k] = L2.eval("newproxy()") if v == "userdata" else v
+                if v == "userdata":
+                    gg.ADDR_OF[row[k]] = MECH_AT + i * 0x1000 + 0x40
+        gg.SquadData["pawn%d" % i] = row
+    gg.PAWNS = L2.eval("{}")
+    for i in range(3):
+        if pawns and pawns[0] == "userdata":
+            u = L2.eval("newproxy()")
+            gg.PAWNS[i] = u
+            gg.ADDR_OF[u] = MECH_AT + i * 0x1000
+        elif pawns and pawns[0] == "table":
+            gg.PAWNS[i] = L2.eval("{}")
+    if getPawn:
+        L2.execute("Game = { GetPawn = function(self, i) return PAWNS[i] end }")
+    if board:
+        L2.execute("Board = { GetPawn = function(self, i) return nil end }")
+    L2.execute("""
+        FAKE = { debug = {
+            getObjAddr = function(o)
+                if not PLACEABLE then return nil end
+                return ADDR_OF[o]
+            end,
+            getAddrByte = function(a) return MEMORY[a] or 0 end,
+            isAddrNotPointer = function(a, size)
+                if not READABLE then return true end
+                return not (a >= LO and a + size <= HI)
+            end,
+        } }
+        ITBMemProbe.openDll = function() return FAKE, nil, nil end
+    """)
+    if snap is not None:
+        gg.ITBMemProbe.mechSnap = L2.eval("{}")
+        for addr, by in snap.items():
+            gg.ITBMemProbe.mechSnap[addr] = L2.table_from(
+                {"bytes": by, "what": "earlier"})
+    gg.ITBMemProbe.mech()
+    return (list(gg.logged.values()), list(gg.said.values()))
+
+
+logged, said = mech()
+check("a mech handed over as a userdata is placed and written down",
+      sum(1 for s in logged if "is at 0x" in s) == 3,
+      repr([s for s in logged if "is at 0x" in s][:1]))
+check("...and the saved record goes in too, to read the bytes against",
+      any("SquadData.pawn0 holds {" in s and "health=3" in s
+          for s in logged),
+      repr([s for s in logged if "holds {" in s][:1]))
+check("...and the first press asks him to change something and press again",
+      said and "press again" in said[0], repr(said))
+
+logged, said = mech(pawns=("table",))
+check("a mech that is only a Lua table is said to be no C++ object",
+      any("is a table, so there is no C++ object to place" in s
+          for s in logged),
+      repr([s for s in logged if "no C++ object" in s][:1]))
+check("...and the verdict says it is the same wall as the regions",
+      said and "same wall as the regions" in said[0], repr(said))
+
+logged, said = mech(getPawn=False)
+check("with no GetPawn at all only the save tables are found",
+      any("SquadData.pawn0 is a table" in s for s in logged)
+      and said and "same wall" in said[0], repr(said))
+
+logged, said = mech(placeable=False)
+check("a userdata memedit cannot place is said so, not guessed at",
+      any("memedit cannot say where it is" in s for s in logged)
+      and said and "cannot place any of them" in said[0], repr(said))
+
+logged, said = mech(readable=False)
+check("a mech memedit misjudges costs a hole, not the game",
+      any("none of it could be read" in s for s in logged), repr(said))
+
+logged, said = mech(fields={"pilot": "userdata"})
+check("a userdata inside the saved record is asked about as well",
+      any("SquadData.pawn0.pilot is at 0x" in s for s in logged),
+      repr([s for s in logged if "pawn0.pilot" in s][:1]))
+
+# the second press: the bytes that moved are what the change wrote
+before = {MECH_AT: bytes(256), MECH_AT + 0x1000: bytes(256),
+          MECH_AT + 0x2000: bytes(256)}
+after = {MECH_AT + 12: 2, MECH_AT + 13: 7}
+logged, said = mech(memory=after, snap=before)
+check("the second press names every byte that moved",
+      any("CHANGED in Game:GetPawn(0): +12: 0 -> 2, +13: 0 -> 7" in s
+          for s in logged),
+      repr([s for s in logged if "CHANGED" in s][:1]))
+check("...and says how many moved, over how many objects",
+      said and "2 byte(s) changed since the last press" in said[0],
+      repr(said))
+check("...and an object that did not move is said to be unchanged",
+      any("nothing changed in Game:GetPawn(1)" in s for s in logged),
+      repr([s for s in logged if "nothing changed" in s][:1]))
+
+logged, said = mech(snap=before)
+check("a second press with nothing touched says nothing changed",
+      said and "nothing in them changed" in said[0], repr(said))
+
 print("memprobe_test: the control, which decides whether to believe the rest")
 
 
