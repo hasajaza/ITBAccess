@@ -3109,6 +3109,76 @@ local function focusItem(isRetry)
 						end
 					end
 
+					--[[
+						2.13.33: A BANNER THE READER HAS ALREADY SEEN IS
+						STILL THIS REGION'S.
+
+						His 10:58 sweep, eight regions walked on a brand
+						new island, in the order the arrows take them:
+
+						    10:58:38  region=4 banner=Mission_Normal
+						    10:58:46  region 5 - no banner line at all
+						    10:58:50  region=7 banner=Mission_None
+						    10:58:54  regions 1, 0, 2, 3, 6 - nothing
+						    10:59:15  playable regions=0
+
+						Region 4 was captured because its banner text was
+						new. Region 5 draws the same "Vek Threat
+						Detected!" and the panel never came down between
+						two neighbours, so neither test above could see
+						it: the text had not changed and firstSeen was
+						region 4's. Region 7 was new again, and then the
+						five "No Vek Detected" regions after it were
+						invisible for the same reason.
+
+						So the island he had just arrived at reported no
+						playable region anywhere, while the game was
+						drawing a threat banner on two of them.
+
+						The test above asks "is this text new". The
+						honest question when that comes back empty is "is
+						a banner on screen at all", because the game
+						draws a region panel only for the region under
+						the cursor - the F10 sweep at 10:58:34, with
+						nothing hovered, lists no Mission id on screen,
+						and the one at 11:13:19, hovering a secured
+						region, lists exactly Mission_None. The cursor
+						has been on this region since I.hoverAt and the
+						poll above has already waited for its panel.
+
+						Two guards keep it honest. It only runs when the
+						test above found nothing, so no region that works
+						today changes. And it needs exactly one banner on
+						screen: with two, there is no telling which is
+						this region's, and a wrong verdict would offer
+						him a region with nothing to fight - the 2.11.57
+						complaint - which is worse than no verdict.
+					--]]
+					if banner == nil and it.kind == "region" and it.index
+						and ITBScreenText.visible ~= nil then
+						local seen = nil
+						for id in pairs(RANK) do
+							if ITBScreenText.visible(id) then
+								if seen ~= nil then
+									seen = false
+									break
+								end
+								seen = id
+							end
+						end
+						if type(seen) == "string" then
+							banner = seen
+							LOGF("ITB IslandMap: %s - no banner was new, but "
+								.. "%s is the one banner on screen while the "
+								.. "cursor is on this region, so it is this "
+								.. "region's", tostring(it.name), seen)
+						elseif seen == false then
+							LOGF("ITB IslandMap: %s - more than one banner is "
+								.. "on screen, so none is claimed for this "
+								.. "region", tostring(it.name))
+						end
+					end
+
 					if banner ~= nil and it.kind == "region" and it.index then
 						ITBIslandMap.rememberBanner(it.index, banner, it.state)
 						-- V15: correct the focused navigation entry immediately,
