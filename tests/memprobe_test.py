@@ -764,7 +764,8 @@ MECH_AT = 0x3b000000
 
 
 def mech(pawns=("userdata",), fields=None, placeable=True, readable=True,
-         memory=None, snap=None, getPawn=True, board=False):
+         memory=None, snap=None, getPawn=True, board=False, records=None,
+         pilotRecord=None):
     """The shipped mech pass. pawns says what Game:GetPawn hands back,
     fields what the saved record carries."""
     L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
@@ -782,12 +783,20 @@ def mech(pawns=("userdata",), fields=None, placeable=True, readable=True,
     gg.MEMORY = L2.table_from(memory or {})
     gg.ADDR_OF = L2.eval("{}")
     gg.PLACEABLE, gg.READABLE = placeable, readable
-    gg.LO, gg.HI = MECH_AT, MECH_AT + 3 * 0x1000
+    gg.LO, gg.HI = MECH_AT, MECH_AT + 0x10000
 
     # the three saved records, and what the game hands back for each
     gg.SquadData = L2.eval("{}")
     for i in range(3):
         row = L2.eval("{ health = 3, move = 4, type = 'PunchMech' }")
+        if records:
+            for k, per in records.items():
+                row[k] = per[i]
+        if pilotRecord:
+            pil = L2.eval("{}")
+            for k, v in pilotRecord.items():
+                pil[k] = v
+            row.pilot = pil
         if fields:
             for k, v in fields.items():
                 row[k] = L2.eval("newproxy()") if v == "userdata" else v
@@ -886,6 +895,92 @@ check("...and an object that did not move is said to be unchanged",
 logged, said = mech(snap=before)
 check("a second press with nothing touched says nothing changed",
       said and "nothing in them changed" in said[0], repr(said))
+
+# ---- the calibration: a field we already know, found at one offset
+HEALTH_AT, ID_AT = 40, 72
+MECH_HEALTH = [3, 3, 2]
+
+
+def calibration(healthAt=HEALTH_AT, pilot=None, pilotAt=None):
+    """Three Pawn objects with the health and id where the game would
+    keep them, and optionally a pilot object behind a pointer."""
+    mem, snap = {}, None
+    for i in range(3):
+        at = MECH_AT + i * 0x1000
+        put32(mem, at + healthAt, MECH_HEALTH[i])
+        put32(mem, at + ID_AT, i)
+        if pilot is not None:
+            put32(mem, at + 104, MECH_AT + 0x8000)
+    if pilot is not None:
+        for k, ch in enumerate(pilot.encode()):
+            mem[MECH_AT + 0x8000 + (pilotAt or 0) + k] = ch
+    return mem
+
+
+RECORDS = {"health": MECH_HEALTH, "max_health": MECH_HEALTH,
+           "id": [0, 1, 2], "iTeamId": [1, 1, 1]}
+logged, said = mech(memory=calibration(), records=RECORDS)
+check("a field the game already tells us is placed at one offset",
+      any("health (3/3/2) sits" in s and "at +40" in s for s in logged),
+      repr([s for s in logged if "health (" in s][:1]))
+check("...and said to be the field, because the values differ",
+      any("health (3/3/2)" in s and "the values differ, so this is the "
+          "field" in s for s in logged),
+      repr([s for s in logged if "health (" in s][:1]))
+check("...while a field that reads the same in all three is called weak",
+      any("iTeamId" in s and "weak on its own" in s for s in logged)
+      or not any("iTeamId" in s and "sits at" in s for s in logged),
+      repr([s for s in logged if "iTeamId" in s][:1]))
+check("...and the id is found as well",
+      any("id (0/1/2) sits" in s and "at +72" in s for s in logged),
+      repr([s for s in logged if "id (0/" in s][:1]))
+check("...and the verdict counts the fields it placed",
+      said and "field the game already tells us lines up" in said[0],
+      repr(said))
+check("...and the word map says which words differ per mech",
+      any("word(s) that differ per mech" in s and "+40" in s and "+72" in s
+          for s in logged),
+      repr([s for s in logged if "differ per mech" in s][:1]))
+
+logged, said = mech(memory={}, records=RECORDS)
+check("a field that is nowhere is reported as nowhere, not forced",
+      any("health (3/3/2) is at no single offset" in s for s in logged),
+      repr([s for s in logged if "health (" in s][:1]))
+
+# ---- the pilot: found behind one of the Pawn's own pointers
+PILOT_IN = 24
+logged, said = mech(memory=calibration(pilot="Pilot_Original",
+                                       pilotAt=PILOT_IN),
+                    records=RECORDS,
+                    pilotRecord={"id": "Pilot_Original", "exp": 5})
+check("the pilot is looked for behind the Pawn's own pointers",
+      any("PILOT - following" in s and "pointer-shaped word(s)" in s
+          for s in logged),
+      repr([s for s in logged if "PILOT -" in s][:1]))
+check("...and a hit names the mech, the pointer, the field and the offset",
+      any("the pointer at +104 leads to 0x" in s
+          and '"Pilot_Original" (pilot.id) is 24 byte(s) into it' in s
+          for s in logged),
+      repr([s for s in logged if "PILOT   " in s][:1]))
+check("...labelled without a mech number, since all three pilots match",
+      not any("pawn0.pilot.id" in s or "pawn2.pilot.id" in s
+              for s in logged),
+      repr([s for s in logged if "PILOT   " in s][:1]))
+check("...and the verdict says the pilot was found",
+      said and "the pilot was found behind one of their pointers" in said[0],
+      repr(said))
+
+logged, said = mech(memory=calibration(pilot="Someone Else"),
+                    records=RECORDS,
+                    pilotRecord={"id": "Pilot_Original", "exp": 5})
+check("a pointer that leads nowhere useful is not claimed as the pilot",
+      any("nothing behind those pointers names the pilot" in s
+          for s in logged),
+      repr([s for s in logged if "PILOT" in s][-1:]))
+
+logged, said = mech(memory=calibration(), records=RECORDS)
+check("with no pilot record there is nothing to look for, and it says so",
+      not any("PILOT   " in s for s in logged), repr(said))
 
 print("memprobe_test: the control, which decides whether to believe the rest")
 
