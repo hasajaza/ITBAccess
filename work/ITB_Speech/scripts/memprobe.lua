@@ -1560,6 +1560,267 @@ local function askForObjects(dll, truth, done)
 	nextOne()
 end
 
+-- ------------------------------------------------- the mech screen
+
+--[[
+	2.13.43: THE SAME QUESTION, ASKED ABOUT A MECH INSTEAD OF A REGION.
+
+	"what about the mech screen can we benifit from this method with it,
+	 especially pilots, core installed..."
+
+	Half of the mech screen is the same wall the regions were. The mech
+	this mod reads there is SquadData.pawn0, pawn1, pawn2 - plain Lua
+	tables the save file wrote - which is why mechscreen.lua has to say
+
+	    SquadData carries no pawn tables (skip_pawns=true), so pilot
+	      level and experience cannot be read on this screen
+
+	and why the only cure today is the main menu and Continue. A Lua
+	table is not a C++ object, so memedit has nothing to take hold of.
+
+	The other half is better ground than the island ever was. A mech is
+	a Pawn, and memedit was built for pawns: lua_pawn is one of its own
+	source files and its scanners cover pawns, where it has no
+	lua_region and no island support at all. So if the game hands Lua a
+	Pawn while this screen is open, memedit can read inside it.
+
+	Nothing in this mod has ever asked. Every GetPawn call in all 49
+	modules is Board:GetPawn, which exists only inside a mission.
+
+	So this asks, and it asks the way memedit itself works - by changing
+	a value and comparing, not by hunting for one copied out of a stale
+	save. Press once, install a core or spend a pip or swap a pilot,
+	press again: the second press names the bytes that moved. That is
+	how grid defence was found, and it does not care whether the save is
+	fresh.
+--]]
+local MECH_BYTES = 256
+
+--[[
+	Everything on this screen that could be a C++ mech, in the order of
+	how likely it is to be one.
+--]]
+local function mechCandidates()
+	local out = {}
+
+	local function add(what, obj)
+		if obj == nil then return end
+		out[#out + 1] = { what = what, obj = obj, kind = type(obj) }
+	end
+
+	for i = 0, 2 do
+		pcall(function()
+			local g = rawget(_G, "Game")
+			if g ~= nil and g.GetPawn ~= nil then
+				add(string.format("Game:GetPawn(%d)", i), g:GetPawn(i))
+			end
+		end)
+		pcall(function()
+			local b = rawget(_G, "Board")
+			if b ~= nil and b.GetPawn ~= nil then
+				add(string.format("Board:GetPawn(%d)", i), b:GetPawn(i))
+			end
+		end)
+		pcall(function()
+			local sd = rawget(_G, "SquadData")
+			local row = type(sd) == "table"
+				and sd[string.format("pawn%d", i)] or nil
+			if row == nil then return end
+			add(string.format("SquadData.pawn%d", i), row)
+			if type(row) ~= "table" then return end
+			--[[
+				A field of the saved record that is a userdata is a C++
+				object the save did not flatten, which is exactly what
+				this pass is looking for.
+			--]]
+			for _, k in ipairs({ "pilot", "primary", "secondary",
+				"reactor", "weapon1", "weapon2" }) do
+				local v = rawget(row, k)
+				if type(v) == "userdata" then
+					add(string.format("SquadData.pawn%d.%s", i, k), v)
+				end
+			end
+		end)
+	end
+
+	return out
+end
+
+--[[
+	What the save record says about each mech, so the bytes in the log
+	can be read against numbers we already know.
+--]]
+local function logSavedRecords()
+	for i = 0, 2 do
+		pcall(function()
+			local sd = rawget(_G, "SquadData")
+			local row = type(sd) == "table"
+				and sd[string.format("pawn%d", i)] or nil
+			if type(row) ~= "table" then
+				LOGF("ITB MemProbe: MECH   SquadData.pawn%d is %s", i,
+					(row == nil) and "not there" or type(row))
+				return
+			end
+			local bits = {}
+			for k, v in pairs(row) do
+				local t = type(v)
+				if t == "number" or t == "string" or t == "boolean" then
+					bits[#bits + 1] = tostring(k) .. "=" .. tostring(v)
+				else
+					bits[#bits + 1] = tostring(k) .. "=<" .. t .. ">"
+				end
+			end
+			table.sort(bits)
+			LOGF("ITB MemProbe: MECH   SquadData.pawn%d holds { %s }", i,
+				table.concat(bits, " "):sub(1, 600))
+		end)
+	end
+end
+
+function ITBMemProbe.mech()
+	if P.busy then
+		ITBSpeech.say("The memory probe is already running.", false)
+		return
+	end
+
+	local dll, restore, whyNoDll = ITBMemProbe.openDll()
+	if dll == nil then
+		LOGF("ITB MemProbe: MECH - cannot read memory: %s",
+			tostring(whyNoDll))
+		ITBSpeech.say(tostring(whyNoDll), false)
+		return
+	end
+
+	P.busy = true
+	P.mechSnap = P.mechSnap or {}
+	local again = next(P.mechSnap) ~= nil
+
+	LOG("ITB MemProbe: ==== does the game hand Lua a mech on this screen? ====")
+	logSavedRecords()
+
+	local list = mechCandidates()
+	local placed, moved, userdatas = 0, 0, 0
+	for _, c in ipairs(list) do
+		if c.kind == "userdata" then userdatas = userdatas + 1 end
+	end
+
+	LOGF("ITB MemProbe: MECH - %d candidate(s) on this screen, %d of them "
+		.. "a userdata (a C++ object the save did not flatten)",
+		#list, userdatas)
+
+	local i = 1
+
+	local function finishMech()
+		if restore ~= nil then pcall(restore) end
+		P.busy = false
+
+		local said
+		if placed == 0 and userdatas == 0 then
+			said = "The game hands Lua no mech object on this screen, only "
+				.. "the tables the save file wrote. This is the same wall "
+				.. "as the regions."
+		elseif placed == 0 then
+			said = string.format("%d mech object(s) are here, but memedit "
+				.. "cannot place any of them.", userdatas)
+		elseif again and moved > 0 then
+			said = string.format("%d byte(s) changed since the last press, "
+				.. "across %d mech object(s). The log says which.",
+				moved, placed)
+		elseif again then
+			said = string.format("%d mech object(s) read, and nothing in "
+				.. "them changed since the last press.", placed)
+		else
+			said = string.format("%d mech object(s) read and written down. "
+				.. "Now change something - install a core, spend a pip, "
+				.. "swap a pilot - and press again.", placed)
+		end
+
+		LOGF("ITB MemProbe: ==== MECH: %d candidate(s), %d userdata, %d "
+			.. "placed, %d byte(s) changed ====", #list, userdatas, placed,
+			moved)
+		LOGF("ITB MemProbe: %s", said)
+		P.lastRun = said
+		ITBSpeech.say(said, false)
+	end
+
+	local function nextOne()
+		if i > #list then
+			finishMech()
+			return
+		end
+		local c = list[i]
+		i = i + 1
+
+		if c.kind ~= "userdata" then
+			LOGF("ITB MemProbe: MECH   %s is a %s, so there is no C++ "
+				.. "object to place", c.what, c.kind)
+			nextOne()
+			return
+		end
+
+		local addr = nil
+		pcall(function() addr = dll.debug.getObjAddr(c.obj) end)
+		if type(addr) ~= "number" or addr <= 0x10000 then
+			LOGF("ITB MemProbe: MECH   %s is a userdata, but memedit cannot "
+				.. "say where it is", c.what)
+			nextOne()
+			return
+		end
+
+		readSpan(dll, addr, MECH_BYTES, function(bytes, holes)
+			if holes >= MECH_BYTES then
+				LOGF("ITB MemProbe: MECH   %s is at 0x%x, and none of it "
+					.. "could be read", c.what, addr)
+				nextOne()
+				return
+			end
+			placed = placed + 1
+
+			local out = {}
+			for k = 1, #bytes do
+				out[#out + 1] = string.format("%02x", string.byte(bytes, k))
+			end
+			LOGF("ITB MemProbe: MECH   %s is at 0x%x (%d byte(s) "
+				.. "unreadable): %s", c.what, addr, holes,
+				table.concat(out))
+
+			--[[
+				The comparison, which is the whole point: the bytes that
+				moved since the last press are the fields whatever he
+				just did in the game writes to.
+			--]]
+			local before = P.mechSnap[addr]
+			if before ~= nil and before.bytes ~= nil then
+				local diffs = {}
+				local n = math.min(#before.bytes, #bytes)
+				for k = 1, n do
+					local a, b = string.byte(before.bytes, k),
+						string.byte(bytes, k)
+					if a ~= b then
+						moved = moved + 1
+						if #diffs < 40 then
+							diffs[#diffs + 1] = string.format(
+								"+%d: %d -> %d", k - 1, a, b)
+						end
+					end
+				end
+				if #diffs > 0 then
+					LOGF("ITB MemProbe: MECH   CHANGED in %s: %s", c.what,
+						table.concat(diffs, ", "):sub(1, 700))
+				else
+					LOGF("ITB MemProbe: MECH   nothing changed in %s",
+						c.what)
+				end
+			end
+
+			P.mechSnap[addr] = { bytes = bytes, what = c.what }
+			nextOne()
+		end)
+	end
+
+	nextOne()
+end
+
 -- ---------------------------------------------------------------- report
 
 local function finish(found, restore)

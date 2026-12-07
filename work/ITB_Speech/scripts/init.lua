@@ -1,4 +1,4 @@
--- ITB Speech 2.13.42
+-- ITB Speech 2.13.43
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.42",
+	version = "2.13.43",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1584,7 +1584,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.42: initialization successful")
+	LOG("ITB Speech 2.13.43: initialization successful")
 end
 
 --[[
@@ -2427,8 +2427,25 @@ function speechMod:load(options, version)
 				are the Shift versions of F7 to F11; Steam owns F12.
 			--]]
 			if sdlext.isShiftDown() then
-				if ITBMemProbe then ITBMemProbe.run()
-				else ITBSpeech.say("The memory probe did not load") end
+				--[[
+					2.13.43: one key, two questions. On the mech screen
+					Shift+F4 asks whether the game hands Lua a mech
+					object; anywhere else it asks the island question.
+					The keys are all taken, and the screen says plainly
+					enough which question is meant.
+				--]]
+				if ITBMemProbe == nil then
+					ITBSpeech.say("The memory probe did not load")
+					return true
+				end
+				local onMech = false
+				pcall(function()
+					onMech = ITBMechScreen ~= nil
+						and ITBMechScreen.isOpen ~= nil
+						and ITBMechScreen.isOpen() == true
+				end)
+				if onMech then ITBMemProbe.mech()
+				else ITBMemProbe.run() end
 				return true
 			end
 			if ITBBoard then ITBBoard.diagnose()
@@ -3032,7 +3049,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.42)")
+	LOG("ITB Speech: loading successful (2.13.43)")
 end
 
 return speechMod
