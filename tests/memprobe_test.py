@@ -198,7 +198,7 @@ def behind(words, memory, readable=True):
     hits = []
     g.FIND_BEHIND(g.FAKE, words, L.table_from(["Old Earth Park"]),
                   L.table_from(STATES),
-                  lambda h, n=None: hits.append(
+                  lambda h, n=None, a=None: hits.append(
                       ([(e.fromOffset, e.addr, e.offset, e.stride)
                         for e in h.values()], n)))
     got, names = hits[0] if hits else ([], 0)
@@ -272,6 +272,92 @@ check("...and the log says where",
 
 hits, _ = find_inline(b"\x00" * 600, ["Remembrance Point"])
 check("a name that is not there is not claimed", hits == [], repr(hits))
+
+print("memprobe_test: digging around a name that keeps turning up")
+
+NAMES = ["Corporate HQ", "Research Center", "Renovation Complex",
+         "Chronology Hall", "Retrospect Park", "Storage Vaults",
+         "Old Earth Park", "Preserved Farms"]
+BASE = 0x400000
+STRUCT = 256
+NAME_IN = 64        # where the name sits inside a region struct
+STATE_IN = 16       # and where its state sits
+
+
+def region_array(states, stateIn=STATE_IN, withNames=8):
+    """Eight region structs, as the game might lay them out."""
+    mem = {}
+    for i in range(8):
+        at = BASE + i * STRUCT
+        if stateIn is not None:
+            mem[at + stateIn] = states[i]
+        if i < withNames:
+            for k, ch in enumerate(NAMES[i].encode()):
+                mem[at + NAME_IN + k] = ch
+    return mem
+
+
+def dig(memory, anchorRegion=2, states=None, named=None):
+    """The shipped dig, against a planted array."""
+    L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L2.execute("""
+        logged = {}
+        function LOG(s) logged[#logged + 1] = s end
+        function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+        modApi = { scheduleHook = function(self, ms, fn) fn() end }
+        ITBSpeech = { say = function() end }
+    """)
+    L2.execute(open(MODULE, encoding="utf-8").read())
+    gg = L2.globals()
+    gg.MEMORY = L2.table_from(memory)
+    L2.execute("""
+        FAKE = { debug = { getAddrByte = function(a) return MEMORY[a] end } }
+    """)
+    st = states or STATES
+    gg.TRUTH = L2.eval("{ named = {}, names = {}, states = {} }")
+    for i, name in enumerate(NAMES if named is None else named):
+        gg.TRUTH.named[i + 1] = L2.table_from(
+            {"index": i, "name": name, "state": st[i]})
+        gg.TRUTH.names[i + 1] = name
+        gg.TRUTH.states[i + 1] = st[i]
+    gg.ANCHORS = L2.eval("{}")
+    gg.ANCHORS[1] = L2.table_from(
+        {"addr": BASE + anchorRegion * STRUCT + NAME_IN,
+         "name": NAMES[anchorRegion]})
+    out = []
+    gg.ITBMemProbe.dig(gg.FAKE, gg.TRUTH, gg.ANCHORS,
+                       lambda laidOut: out.append(laidOut))
+    return (out[0] if out else None), list(gg.logged.values())
+
+
+laid, logged = dig(region_array(STATES))
+check("all eight names in one stretch are reported as such",
+      laid is True and any("ALL EIGHT NAMES ARE IN ONE STRETCH" in s
+                           for s in logged), repr(logged[-3:]))
+check("...and the one distance that holds every state is found",
+      any("THE STATE IS a byte -48 byte(s) from each name" in s
+          for s in logged), repr([s for s in logged if "STATE IS" in s]))
+check("...and each region's name is logged with its address",
+      sum(1 for s in logged if "DIG   region" in s) == 8,
+      repr(sum(1 for s in logged if "DIG   region" in s)))
+
+laid, logged = dig(region_array(STATES, stateIn=None))
+check("names together but no state field is said plainly",
+      laid is True and any("no single distance from them holds the eight "
+                           "states" in s for s in logged), repr(logged[-2:]))
+
+laid, logged = dig(region_array(STATES, withNames=7))
+check("seven of eight names is not a layout",
+      laid is False and any("are not in this span" in s for s in logged),
+      repr(logged[-2:]))
+
+laid, logged = dig({})
+check("nothing readable at all is not a layout", laid is False, repr(laid))
+
+laid, logged = dig(region_array(STATES), anchorRegion=0)
+check("any of the eight names works as the anchor",
+      laid is True and any("THE STATE IS a byte -48" in s for s in logged),
+      repr(logged[-2:]))
 
 print("memprobe_test: the control, which decides whether to believe the rest")
 
