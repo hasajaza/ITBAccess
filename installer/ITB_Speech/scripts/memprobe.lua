@@ -1,7 +1,12 @@
--- ITB Access - memory probe (2.13.39)
+-- ITB Access - memory probe (2.13.42)
 --
 -- ONE QUESTION, ASKED ONCE: IS THE ISLAND'S REGION TABLE INSIDE THE GAME
 -- OBJECT?
+--
+-- ANSWERED, 2026-12-07: NO. IT IS NOT REACHABLE THROUGH MEMEDIT AT ALL.
+-- Do not build a sixth probe. The record is at the bottom of this
+-- comment, under WHAT THE FIVE RUNS SETTLED, so that nobody - me
+-- included - spends another evening on it.
 --
 -- Everything the island map gets wrong comes back to the same thing. The
 -- region names, the states, the mission each region holds and what it
@@ -36,6 +41,66 @@
 --
 -- So the question is answerable, and it is one question: are the regions
 -- in those 64k?
+--
+-- WHAT THE FIVE RUNS SETTLED (2.13.35 to 2.13.41)
+--
+-- The control passed on every run: the four bytes 49524 into the Game
+-- object always matched Game:GetResist(), and a whole-object search
+-- always found that value at that offset. So the probe was reading the
+-- memory it thought it was, and every negative below is a real negative.
+--
+--   1. The eight region states are nowhere in the Game object. Not at
+--      any of 131 strides, not as a byte, not as a four-byte number,
+--      and not in any of the ~740 readable 1024-byte windows behind the
+--      pointers it holds. Five runs, zero state hits.
+--
+--   2. Every region NAME the probe found was one of Lua's own interned
+--      strings. The 18:19 hex dump put it beyond doubt: each name sat
+--      in a 40-byte slot with its length in the four bytes immediately
+--      before the characters - a Lua 5.1 string header - and its
+--      neighbours were "current_squad", "Squad_Mist_1", "Myra Kirby",
+--      "quest_tracker", "iKillCount", "iUndoPower", "primary_damaged",
+--      "Mission1", "Mission4". Those are the strings RegionData already
+--      hands the mod in Lua. They are not the game's region data, which
+--      is why nothing pointed at them, why they failed the std::string
+--      length-and-capacity test 0 of 8, and why no state was ever near
+--      them. The 40-byte spacing was Lua's string allocator.
+--
+--   3. Region_Data["island_I_R"] is not a region. getObjAddr placed all
+--      eight of them, and the payload is twenty bytes - five 32-bit
+--      values - and then the next heap object begins:
+--
+--        region 0 (21,120) (0,-38) 100     region 4 (259,118) (-4,0) 100
+--        region 1 (127,40) (0,0)   180     region 5 (308,131) (-18,0) 100
+--        region 2 (98,139) (35,-15) 100    region 6 (102,220) (0,-25) 250
+--        region 3 (200,99) (0,0)   100     region 7 (296,249) (4,-32) 180
+--
+--      Sort those by x and the order is 0,2,6,1,3,4,7,5 - exactly the
+--      order of the artwork centres the island map measures on screen
+--      (666, 750, 782, 785, 831, 893, 954, 961). It is two points and a
+--      size: where to draw the region. The game's own script builds it
+--      in Lua - Region_Data["island_I_R"] = RegionInfo(Point(x,y),
+--      Point(ox,oy), r) - so there was never any state in it to find.
+--
+--   4. RegionData.regionN.player, the userdata with no Lua interface,
+--      cannot be placed: getObjAddr returned nothing for all four of
+--      them. The region row is a plain Lua table, so there is nothing
+--      to place.
+--
+--   5. The eight-element vector at Game offset 504 is real and stable
+--      across runs, but its elements are not regions: they are eight
+--      scattered heap addresses, none holding a region name.
+--
+-- CONCLUSION. The Game object memedit hands over does not own the
+-- island's regions, and the game exposes no other region object that
+-- memedit can place. The region names, states, missions and rewards
+-- reach Lua only when the game writes a save - exactly as the mod
+-- loader's wishlist says. The island map's design is therefore the
+-- right one and stays: the panel on screen answers whether a region
+-- still has a mission, and the save file answers the rest.
+--
+-- The probe stays on Shift+F4 because it costs nothing when unused and
+-- because it is the evidence for all of the above.
 --
 -- This module asks it. After a mission has been played, RegionData holds
 -- the truth - eight states and eight names - and the probe searches the
@@ -1552,11 +1617,19 @@ local function finish(found, restore)
 			.. "the Game object holds, so they are in reach. The names were "
 			.. "not found."
 	elseif names then
-		verdict = "The region names are in reach, but the states were not "
-			.. "found. Names can come live."
+		--[[
+			2.13.42: the names found behind pointers are Lua's own
+			interned strings, which the mod reads in Lua already. Five
+			runs found no state anywhere. Calling that "in reach" was
+			overstating it, so it no longer does.
+		--]]
+		verdict = "The names found are Lua's own strings, which the mod can "
+			.. "already read without memedit, and no state was found "
+			.. "anywhere. The regions are not reachable this way."
 	else
 		verdict = "The regions are neither inside the Game object nor behind "
-			.. "any pointer it holds. Memedit cannot reach them as it stands."
+			.. "any pointer it holds, and no region object the game hands "
+			.. "Lua can be placed. Memedit cannot reach them."
 	end
 
 	LOGF("ITB MemProbe: ==== control %s: %d state hit(s) inside, %d behind "
