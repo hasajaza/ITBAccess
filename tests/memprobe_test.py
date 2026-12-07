@@ -297,7 +297,7 @@ def region_array(states, stateIn=STATE_IN, withNames=8):
     return mem
 
 
-def dig(memory, anchorRegion=2, states=None, named=None):
+def dig(memory, anchorRegion=2, states=None, named=None, noGuard=False):
     """The shipped dig, against a planted array."""
     L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
     L2.execute("""
@@ -310,8 +310,22 @@ def dig(memory, anchorRegion=2, states=None, named=None):
     L2.execute(open(MODULE, encoding="utf-8").read())
     gg = L2.globals()
     gg.MEMORY = L2.table_from(memory)
+    gg.READ_FROM, gg.READ_TO = BASE - 4096, BASE + 0x2000 + 8 * 96 + 4096
     L2.execute("""
-        FAKE = { debug = { getAddrByte = function(a) return MEMORY[a] end } }
+        -- A guard like memedit's: false means "this range can be read".
+        -- Only the planted neighbourhood is mapped; everything else
+        -- would kill the real game, which is what 2.13.38 did.
+        FAKE = { debug = {
+            getAddrByte = function(a)
+                if a < READ_FROM or a >= READ_TO then
+                    error("access violation at " .. a)
+                end
+                return MEMORY[a]
+            end,
+            isAddrNotPointer = function(a, size)
+                return not (a >= READ_FROM and a + size <= READ_TO)
+            end,
+        } }
     """)
     st = states or STATES
     gg.TRUTH = L2.eval("{ named = {}, names = {}, states = {} }")
@@ -321,9 +335,16 @@ def dig(memory, anchorRegion=2, states=None, named=None):
         gg.TRUTH.names[i + 1] = name
         gg.TRUTH.states[i + 1] = st[i]
     gg.ANCHORS = L2.eval("{}")
-    gg.ANCHORS[1] = L2.table_from(
-        {"addr": BASE + anchorRegion * STRUCT + NAME_IN,
-         "name": NAMES[anchorRegion]})
+    if anchorRegion is None:
+        # the pointer layout keeps its strings apart from the structs
+        gg.ANCHORS[1] = L2.table_from(
+            {"addr": BASE + 0x2000 + 2 * 96, "name": NAMES[2]})
+    else:
+        gg.ANCHORS[1] = L2.table_from(
+            {"addr": BASE + anchorRegion * STRUCT + NAME_IN,
+             "name": NAMES[anchorRegion]})
+    if noGuard:
+        L2.execute("FAKE.debug.isAddrNotPointer = nil")
     out = []
     gg.ITBMemProbe.dig(gg.FAKE, gg.TRUTH, gg.ANCHORS,
                        lambda laidOut: out.append(laidOut))
@@ -332,27 +353,73 @@ def dig(memory, anchorRegion=2, states=None, named=None):
 
 laid, logged = dig(region_array(STATES))
 check("all eight names in one stretch are reported as such",
-      laid is True and any("ALL EIGHT NAMES ARE IN ONE STRETCH" in s
+      laid is True and any("ALL EIGHT NAMES ARE IN THIS STRETCH" in s
                            for s in logged), repr(logged[-3:]))
 check("...and the one distance that holds every state is found",
-      any("THE STATE IS a byte -48 byte(s) from each name" in s
+      any("THE STATE IS a byte -48 byte(s) from each name: all 8" in s
           for s in logged), repr([s for s in logged if "STATE IS" in s]))
+check("...and the names are listed in address order with their gaps",
+      any("the names in address order" in s and "(+256)" in s
+          for s in logged),
+      repr([s for s in logged if "address order" in s]))
 check("...and each region's name is logged with its address",
       sum(1 for s in logged if "DIG   region" in s) == 8,
       repr(sum(1 for s in logged if "DIG   region" in s)))
 
 laid, logged = dig(region_array(STATES, stateIn=None))
 check("names together but no state field is said plainly",
-      laid is True and any("no single distance from them holds the eight "
+      laid is True and any("no single distance from each name holds the "
                            "states" in s for s in logged), repr(logged[-2:]))
 
 laid, logged = dig(region_array(STATES, withNames=7))
-check("seven of eight names is not a layout",
-      laid is False and any("are not in this span" in s for s in logged),
-      repr(logged[-2:]))
+check("seven names out of eight is still worth testing",
+      laid is True and any("7 of the eight names are here" in s
+                           for s in logged), repr(logged[:3]))
+check("...and the state test says how many it checked",
+      any("all 7 of them hold their own state" in s for s in logged),
+      repr([s for s in logged if "STATE IS" in s]))
+
+laid, logged = dig(region_array(STATES, withNames=5))
+check("five names is too few to mean anything", laid is False,
+      repr(logged[-1:]))
+
+def pointer_array(states):
+    """What a real region array would look like: structs holding a
+    pointer to a separately allocated name, with the state beside it."""
+    mem = {}
+    strings = BASE + 0x2000
+    for i in range(8):
+        at = BASE + i * 64                      # the struct
+        where = strings + i * 96                # its name, allocated apart
+        for k, ch in enumerate(NAMES[i].encode()):
+            mem[where + k] = ch
+        for k in range(4):                      # the pointer to it
+            mem[at + 8 + k] = (where >> (8 * k)) & 0xFF
+        mem[at + 4] = states[i]                 # and the state
+    return mem
+
+
+laid, logged = dig(pointer_array(STATES), anchorRegion=None)
+check("pointers to the names are found and listed",
+      any("of those names are pointed at" in s for s in logged),
+      repr([s for s in logged if "pointed at" in s]))
+check("...and the state beside each pointer is found at one distance",
+      any("byte(s) from each pointer to a name: all 8" in s
+          for s in logged),
+      repr([s for s in logged if "from each pointer" in s]))
+check("...with the pointers evenly spaced, which the log shows",
+      any("the pointers to them in address order" in s and "(+64)" in s
+          for s in logged),
+      repr([s for s in logged if "pointers to them" in s]))
 
 laid, logged = dig({})
 check("nothing readable at all is not a layout", laid is False, repr(laid))
+
+laid, logged = dig(region_array(STATES), noGuard=True)
+check("with no guard to ask, it reads nothing rather than risk the game",
+      laid is False, repr(laid))
+check("...and counts the whole span as unreadable",
+      any("49152 byte(s) unreadable" in s for s in logged), repr(logged[:2]))
 
 laid, logged = dig(region_array(STATES), anchorRegion=0)
 check("any of the eight names works as the anchor",
