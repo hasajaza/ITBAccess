@@ -51,8 +51,27 @@ for forbidden in ("setAddr", "saveAddressesToFile", "recalibrate",
 check("it never assigns to a game global", "rawset" not in src
       and re.search(r"\bRegionData\s*=", src) is None
       and re.search(r"\bGame\s*=", src) is None)
+def lua_code_only(text):
+    """The module with its comments taken out, so a check reads the code
+    and not the notes in it."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        if text.startswith("--[[", i):
+            end = text.find("]]", i)
+            i = n if end < 0 else end + 2
+        elif text.startswith("--", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+code = lua_code_only(src)
 check("it only ever reads RegionData through rawget",
-      src.count('rawget(_G, "RegionData")') == 1)
+      'rawget(_G, "RegionData")' in code
+      and re.search(r'(?<!")RegionData\s*[.\[]', code) is None)
 check("it puts memedit back when it changed its mode",
       "memedit put back as it was" in src)
 check("every state it reports comes from a stride it names",
@@ -83,6 +102,7 @@ def harness():
         STRIDES, FIND_STATES, FIND_INLINE = strides, findStates, findNamesInline
         IN_BLOCK, FIND_BEHIND = statesInBlock, findStatesByPointer
         VECTORS = findVectorTriples
+        ASK = askForObjects
         WINDOW_SIZE = WINDOW
     """ % slice_)
     return L, L.globals()
@@ -376,7 +396,7 @@ check("all eight regions in one stretch are reported as such",
       res[0] is True and any("ALL EIGHT REGIONS ARE IN THIS STRETCH" in s
                              for s in logged), repr(logged[-3:]))
 check("...and the count, the struct count and the find come back",
-      res[1:] == (8, 7, True), repr(res))
+      res[1:] == (8, 7, True, 0), repr(res))
 check("...and the one distance that holds every state is found",
       any("THE STATE IS a byte -48 byte(s) from each region's name: all 8"
           in s for s in logged),
@@ -539,6 +559,7 @@ def vectors(blob, elements=None, named=None):
         local P = ITBMemProbe
 %s
         VECTORS = findVectorTriples
+        ASK = askForObjects
     """ % SLICE)
     gg = L2.globals()
     gg.ELEMENTS = L2.table_from(
@@ -602,6 +623,140 @@ check("elements that cannot be read are said to be unreadable, not guessed",
       count == 0 and any("its elements could not be read" in s
                          for s in logged),
       repr([s for s in logged if "could not be read" in s]))
+
+print("memprobe_test: asking the game where its own region objects are")
+
+OBJ = 0x2a000000
+OBJ_STEP = 0x200
+
+
+def ask(stateIn=24, kinds=("RegionInfo",), regions=range(8), noAddr=False,
+        unreadable=False):
+    """The shipped asking pass: eight region objects the mod can already
+    reach, each read through memedit and tested for its own state."""
+    L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+    L2.execute("""
+        logged = {}
+        function LOG(s) logged[#logged + 1] = s end
+        function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+        ITBMemProbe = {}
+        modApi = { scheduleHook = function(self, ms, fn) fn() end }
+    """)
+    L2.execute("local P = ITBMemProbe\n%s\nASK = askForObjects" % SLICE)
+    gg = L2.globals()
+
+    mem = {}
+    for i in regions:
+        at = OBJ + i * OBJ_STEP
+        if stateIn is not None:
+            mem[at + stateIn] = STATES[i]
+    gg.MEMORY = L2.table_from(mem)
+    gg.ADDR_OF = L2.eval("{}")
+    gg.RegionData = L2.eval('{ island = 0 }')
+    gg.Region_Data = L2.eval("{}")
+    for i in regions:
+        row = L2.eval("{}")
+        if "the player object" in kinds:
+            player = L2.eval("{}")
+            row.player = player
+            gg.ADDR_OF[player] = OBJ + i * OBJ_STEP
+        gg.RegionData["region%d" % i] = row
+        if "RegionInfo" in kinds:
+            info = L2.eval("{}")
+            gg.Region_Data["island_0_%d" % i] = info
+            gg.ADDR_OF[info] = OBJ + i * OBJ_STEP
+    gg.OBJ_LO, gg.OBJ_HI = OBJ, OBJ + 8 * OBJ_STEP
+    gg.NO_ADDR = noAddr
+    gg.UNREADABLE = unreadable
+    L2.execute("""
+        FAKE = { debug = {
+            getObjAddr = function(o)
+                if NO_ADDR then return nil end
+                return ADDR_OF[o]
+            end,
+            getAddrByte = function(a)
+                return MEMORY[a] or 0
+            end,
+            isAddrNotPointer = function(a, size)
+                if UNREADABLE then return true end
+                return not (a >= OBJ_LO and a + size <= OBJ_HI)
+            end,
+        } }
+    """)
+    gg.TRUTH = L2.eval("{ named = {} }")
+    for i, name in enumerate(NAMES):
+        gg.TRUTH.named[len(gg.TRUTH.named) + 1] = L2.table_from(
+            {"index": i, "name": name, "state": STATES[i]})
+    out = []
+    gg.ASK(gg.FAKE, gg.TRUTH, lambda *a: out.append(a))
+    return (out[0] if out else (None, None)), list(gg.logged.values())
+
+
+res, logged = ask()
+check("every region object the mod can reach is asked about",
+      any("16 region object(s) the mod can already reach" in s
+          for s in logged),
+      repr([s for s in logged if "ASK -" in s][:1]))
+check("...the region row itself among them",
+      any("the region row of region 0" in s for s in logged),
+      repr([s for s in logged if "region row" in s][:1]))
+check("...each one's address and bytes go into the log",
+      sum(1 for s in logged if "is at 0x" in s) == 8
+      and sum(1 for s in logged if ", bytes: " in s) == 8,
+      repr([s for s in logged if "is at 0x" in s][:1]))
+check("...and the state is found at one offset in all eight",
+      res[1] is not None and "24 byte(s) into the RegionInfo" in res[1],
+      repr(res))
+check("...and said plainly in the log",
+      any("THE STATE IS a byte 24 byte(s) into the RegionInfo" in s
+          for s in logged),
+      repr([s for s in logged if "THE STATE IS" in s]))
+
+res, logged = ask(stateIn=None)
+check("objects with no state in them are not claimed to have one",
+      res[0] == 8 and res[1] is None
+      and any("no offset in the first 256 byte(s)" in s for s in logged),
+      repr(res))
+
+res, logged = ask(regions=range(5))
+check("five objects are too few to conclude from",
+      res[1] is None, repr(res))
+
+res, logged = ask(noAddr=True)
+check("an object memedit cannot place is said so, not guessed at",
+      res[0] == 0 and any("memedit cannot say where it is" in s
+                          for s in logged),
+      repr([s for s in logged if "cannot say" in s][:1]))
+
+res, logged = ask(unreadable=True)
+check("an object memedit misjudges costs a hole, not the game",
+      res[0] == 0 and any("256 byte(s) unreadable" in s for s in logged),
+      repr([s for s in logged if "unreadable" in s][:1]))
+
+res, logged = ask(kinds=("the player object",))
+check("the player object the game hands Lua is asked about too",
+      any("the player object of region 0 is at 0x" in s for s in logged)
+      and res[1] is not None and "into the player object" in res[1],
+      repr(res))
+
+L2 = lua51.LuaRuntime(unpack_returned_tuples=True)
+L2.execute("""
+    logged = {}
+    function LOG(s) logged[#logged + 1] = s end
+    function LOGF(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end
+    ITBMemProbe = {}
+    modApi = { scheduleHook = function(self, ms, fn) fn() end }
+""")
+L2.execute("local P = ITBMemProbe\n%s\nASK = askForObjects" % SLICE)
+gg = L2.globals()
+gg.TRUTH = L2.eval("{ named = {} }")
+out = []
+gg.ASK(L2.eval("{ debug = {} }"), gg.TRUTH, lambda *a: out.append(a))
+check("with no region object at all it says so and stops",
+      out and out[0][0] == 0
+      and any("handing Lua no region object" in s
+              for s in gg.logged.values()),
+      repr(list(gg.logged.values())))
 
 print("memprobe_test: the control, which decides whether to believe the rest")
 
