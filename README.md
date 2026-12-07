@@ -6,11 +6,11 @@ game draws, and gives a keyboard interface for playing the whole game
 without sight.
 
 For Into the Breach 1.2.93 on Windows, with the Into the Breach Mod Loader
-2.9.5 or newer. Current version: 2.13.34.
+2.9.5 or newer. Current version: 2.13.32.
 
 ## Installing
 
-Download **[ITB_Access_Installer-2.13.34.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.13.34.zip)**,
+Download **[ITB_Access_Installer-2.13.32.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.13.32.zip)**,
 unzip it anywhere, and press `install.cmd`. It finds
 your copy of the game by asking Steam where its libraries are, installs the
 Mod Loader, this mod and NVDA's controller client, and says out loud what it
