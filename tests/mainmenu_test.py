@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-2.13.28: the main menu holds two anchors at once.
+2.13.48: the main menu is placed by the loader's own source.
+
+2.13.28 before it: the screen holds two anchors at once.
 
     "in the main screen I pressed on profile but the mod content opened"
 
@@ -63,7 +65,10 @@ with open(os.path.join(SCRIPTS, "mainmenu.lua"), encoding="utf-8") as h:
     menu = h.read()
 ITEMS = re.search(r"local ITEMS = \{.*?\n\}\n", menu, re.S)
 POINT = re.search(r"local function pointFor\(it\).*?\nend\n", menu, re.S)
-if ITEMS is None or POINT is None:
+# 2.13.48: the loader's own law for the five top rows.
+ROWPT = re.search(r"local LOADER_BTN_X.*?local function menuRowPoint\(row\)"
+                  r".*?\nend\n", menu, re.S)
+if ITEMS is None or POINT is None or ROWPT is None:
     print("mainmenu_test: FAIL - mainmenu.lua no longer holds these")
     sys.exit(1)
 
@@ -85,6 +90,11 @@ def rig(W, H):
     rt.execute("A = ITBAim")
     rt.execute(conv.group(0))
     rt.execute(ITEMS.group(0).replace("local ITEMS", "ITEMS", 1))
+    rt.execute(ROWPT.group(0)
+               .replace("local LOADER", "LOADER", 1)
+               .replace("local function menuRowPoint",
+                        "function menuRowPoint", 1)
+               .replace("\tlocal base", "\tbase", 1))
     rt.execute(POINT.group(0).replace("local function pointFor",
                                       "function pointFor", 1))
     return rt
@@ -140,30 +150,110 @@ check("five rows and four below them",
       len(ROWS) == 5 and len(LOWER) == 4,
       "%s and %s" % (ROWS, LOWER))
 
-# -- nothing that works moves ---------------------------------------------
+# -- the five top rows come from the loader's own source -------------------
 #
-# The five rows are centred and his own log proves the aim is right: the
-# click at render (301,359) raised the New Game confirmation at 1536 x 865.
+# 2.13.48. His new laptop is a 1920 x 1200 panel at 125 per cent, which
+# the game renders at 1536 x 961 - the first 16:10 window the mod has
+# ever seen. Continue started a new game there and Options opened the
+# Credits, both twice.
+#
+# modui/mainmenu.lua, which positions the loader's OWN overlay over these
+# buttons and so has to match the game to the pixel:
+#
+#     local yOffset = 0
+#     if ScreenSizeX() < 1500 or ScreenSizeY() < 800 then yOffset = -75 end
+#     btnContinue:pospx(0, yOffset + 285)
+#     btnNewGame:pospx(0, yOffset + 285 + 40 + 10)
+#
+# 345 by 40 at x 0, so the row centres are x 172, y yOffset + 305, every
+# 50. Every figure below is a line out of one of his logs.
 print()
-for i in ROWS:
-    a, b = aim(HIS, i), aim(THEIRS, i)
-    HIS.execute("cx, cy = ITBSpeech.shotPoint(ITEMS[%d].sx, ITEMS[%d].sy)"
-                % (i, i))
-    want_his = (float(HIS.eval("cx")), float(HIS.eval("cy")))
-    THEIRS.execute("cx, cy = ITBSpeech.shotPoint(ITEMS[%d].sx, ITEMS[%d].sy)"
-                   % (i, i))
-    want_theirs = (float(THEIRS.eval("cx")), float(THEIRS.eval("cy")))
-    check("%s is untouched at both scalings" % LABELS[i - 1],
-          abs(a[0] - want_his[0]) < 0.01 and abs(a[1] - want_his[1]) < 0.01
-          and abs(b[0] - want_theirs[0]) < 0.01
-          and abs(b[1] - want_theirs[1]) < 0.01,
-          "(%.1f,%.1f) and (%.1f,%.1f)" % (a[0], a[1], b[0], b[1]))
+NEW = rig(1536, 961)
 
-new_game = aim(THEIRS, ROWS[1])
-check("and New Game is still where his log had it working",
-      abs(new_game[0] - 301) <= 1 and abs(new_game[1] - 359) <= 1,
-      "(%.0f,%.0f) - the click at (301,359) raised NewGame_Confirm_Title"
-      % (new_game[0], new_game[1]))
+
+def row_rect(W, H, row):
+    """The loader's own rect for one row, in render pixels."""
+    base = -75 if (W < 1500 or H < 800) else 0
+    return (0, base + 285 + 50 * row, 345, 40)
+
+
+for i, row in zip(ROWS, range(5)):
+    for rt, (W, H) in ((HIS, (1280, 721)), (THEIRS, (1536, 865)),
+                       (NEW, (1536, 961)), (TALL, (1920, 1081))):
+        pt = aim(rt, i)
+        check("%s lands on the loader's rect at %d x %d"
+              % (LABELS[i - 1], W, H),
+              inside(row_rect(W, H, row), pt),
+              "(%.0f,%.0f) against the loader's rect %s"
+              % (pt[0], pt[1], row_rect(W, H, row)))
+
+print()
+check("every row is aimed from the loader's rect, not a measurement",
+      all("loader's own button rect" in aim(NEW, i)[2] for i in ROWS),
+      aim(NEW, ROWS[0])[2])
+check("the pitch is the loader's 50, not the measured 52 and a half",
+      abs((aim(NEW, ROWS[4])[1] - aim(NEW, ROWS[0])[1]) / 4 - 50) < 0.01,
+      "%.2f" % ((aim(NEW, ROWS[4])[1] - aim(NEW, ROWS[0])[1]) / 4))
+check("the seventy-five pixel step is below the threshold only",
+      abs(aim(THEIRS, ROWS[0])[1] - aim(NEW, ROWS[0])[1]) < 0.01
+      and abs(aim(HIS, ROWS[0])[1] - aim(NEW, ROWS[0])[1] + 75) < 0.01,
+      "721 %.0f, 865 %.0f, 961 %.0f"
+      % (aim(HIS, ROWS[0])[1], aim(THEIRS, ROWS[0])[1],
+         aim(NEW, ROWS[0])[1]))
+check("the rows do not move when only the height grows",
+      abs(aim(THEIRS, ROWS[0])[1] - aim(NEW, ROWS[0])[1]) < 0.01,
+      "865 and 961 are the same window width, and his clicks at 359 and "
+      "354 both raised the New Game confirm")
+
+# -- what the game actually did, four times over --------------------------
+#
+# Each line is a click out of his logs and the screen the game answered
+# with. The row the law names must be the row he hit.
+print()
+HIS_CLICKS = [
+    # rig,    name,                          click,  what the game did
+    (HIS,   "Continue, resume your game",  (173, 234),
+     "resumed the game - CEO welcome, island map, three sessions"),
+    (THEIRS, "New Game",                   (301, 359),
+     "raised NewGame_Confirm_Title at 1536 x 865"),
+    (NEW,   "New Game",                    (301, 354),
+     "raised NewGame_Confirm_Title at 1536 x 961, aimed as Continue"),
+    (NEW,   "Credits",                     (301, 459),
+     "opened the Credits at 1536 x 961, aimed as Options"),
+]
+for rt, name, click, what in HIS_CLICKS:
+    i = LABELS.index(name) + 1
+    row = ROWS.index(i)
+    W = int(rt.eval("ScreenSizeX()"))
+    H = int(rt.eval("ScreenSizeY()"))
+    r = row_rect(W, H, row)
+    check("his click at (%d,%d) is inside the %s row the law names"
+          % (click[0], click[1], name.split(",")[0]),
+          inside(r, click), "%s %s; the click %s" % (name, r, what))
+    pt = aim(rt, i)
+    check("...and the mod now aims at that row's own centre",
+          abs(pt[1] - (r[1] + 20)) < 0.01,
+          "(%.0f,%.0f)" % (pt[0], pt[1]))
+
+# The centred answer is what was shipped until 2.13.47 and it must be
+# shown to fail, or this suite would pass with the bug still in.
+print()
+OLD_SY = {"Continue, resume your game": 350, "New Game": 429,
+          "Options": 507, "Credits": 585, "Quit": 663}
+NEW.execute("ox, oy = ITBSpeech.shotPoint(260, %d)"
+            % OLD_SY["Continue, resume your game"])
+old_continue = (float(NEW.eval("ox")), float(NEW.eval("oy")))
+check("the centred answer for Continue was one whole row low at 1536x961",
+      inside(row_rect(1536, 961, 1), old_continue),
+      "(%.0f,%.0f) is inside the New Game row - which is exactly what his "
+      "log shows twice: aimed at Continue, got Start New Game"
+      % old_continue)
+NEW.execute("ox, oy = ITBSpeech.shotPoint(260, %d)" % OLD_SY["Options"])
+old_options = (float(NEW.eval("ox")), float(NEW.eval("oy")))
+check("and the centred answer for Options was inside Credits",
+      inside(row_rect(1536, 961, 3), old_options),
+      "(%.0f,%.0f) - his Options click opened the Credits, twice"
+      % old_options)
 
 # -- the four below follow the bottom edge --------------------------------
 print()

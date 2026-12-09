@@ -1,4 +1,4 @@
--- ITB Speech 2.13.47
+-- ITB Speech 2.13.48
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.47",
+	version = "2.13.48",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1662,7 +1662,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.47: initialization successful")
+	LOG("ITB Speech 2.13.48: initialization successful")
 end
 
 --[[
@@ -2474,25 +2474,35 @@ function speechMod:load(options, version)
 			So the screen-text toggle has never once run from a key. It
 			is on F11 now, which nothing else claims.
 		--]]
-		elseif keycode == SDLKeycodes.F11 then
-			--[[
-				2.13.26: Shift+F11 is "what is the mod still guessing".
+		--[[
+			2.13.48: F11 IS THE GAME'S, AND IT WAS NEVER OURS TO TAKE.
 
-				    "tell me where the mod is guessing untill now"
+			"It is on F11 now, which nothing else claims" was wrong, and
+			his new laptop's log is where it showed:
 
-				F1 to F11 were all taken and so were the Shift versions
-				of F7 to F10, so this sits beside the screen-text toggle
-				it shares a key with. It takes no action and changes
-				nothing: it asks every registered screen which of its
-				stops the game itself can place and which are still a
-				measurement, and writes the answer to the log.
-			--]]
-			if sdlext.isShiftDown() then
-				if ITBAim then ITBAim.reportAll()
-				else ITBSpeech.say("The aim module did not load") end
-			elseif ITBScreenText then ITBScreenText.toggle()
-			else ITBSpeech.say("Screen text module did not load") end
-			return true
+			    21:21:04  ITB Options: saved Fullscreen off
+			    21:21:04  ITB Key: 1073741892
+			    21:21:06  ITB Options: saved Fullscreen on
+			    21:21:06  ITB Key: 1073741892
+			    21:21:07  ITB Options: saved Fullscreen off
+
+			1073741892 is F11, and the same log lists the game's own
+			bindings with "1073741892=TOGGLE_FULLSCREEN" in them. So
+			every press of the screen-text toggle also flipped the game
+			in and out of full screen - and returning true from this
+			handler does not stop it, as those three lines show.
+
+			That is not a small thing to leave in place. A game in full
+			screen is a game whose pixels a desktop screen capture comes
+			back black for, which is the whole of the 1.32.0 note in
+			speak.ps1: the top bar and the reactor pips stop reading and
+			nothing says why. One stray F11 could do that for a whole
+			session.
+
+			The two actions move to the Shift of two keys whose Shift was
+			free - F5 and F6 - and the clash check below now covers the
+			function keys, so the log would have caught this itself.
+		--]]
 		elseif keycode == SDLKeycodes.F4 then
 			--[[
 				2.13.35: Shift+F4 is the memory probe.
@@ -2530,8 +2540,28 @@ function speechMod:load(options, version)
 			else ITBSpeech.say("Board module did not load") end
 			return true
 		elseif keycode == SDLKeycodes.F5 then
+			--[[
+				2.13.48: Shift+F5 is the screen-text toggle, off F11.
+			--]]
+			if sdlext.isShiftDown() then
+				if ITBScreenText then ITBScreenText.toggle()
+				else ITBSpeech.say("Screen text module did not load") end
+				return true
+			end
 			ITBSpeech.readIslands()                return true
 		elseif keycode == SDLKeycodes.F6 then
+			--[[
+				2.13.48: Shift+F6 is "what is the mod still guessing",
+				off Shift+F11. It takes no action and changes nothing:
+				it asks every registered screen which of its stops the
+				game itself can place and which are still a
+				measurement, and writes the answer to the log.
+			--]]
+			if sdlext.isShiftDown() then
+				if ITBAim then ITBAim.reportAll()
+				else ITBSpeech.say("The aim module did not load") end
+				return true
+			end
 			-- Real numbers from the saved squad: health, move, weapons,
 			-- pilots, cores and reputation.
 			if ITBStats then ITBStats.speakSquad()
@@ -3127,7 +3157,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.47)")
+	LOG("ITB Speech: loading successful (2.13.48)")
 end
 
 return speechMod

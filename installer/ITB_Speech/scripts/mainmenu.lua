@@ -35,17 +35,88 @@ local M = ITBMainMenu
 	Each stop names its own family, so the two live side by side.
 --]]
 local ITEMS = {
-	{ name = "Continue, resume your game",  sx = 260, sy = 350 },
-	{ name = "New Game",                    sx = 260, sy = 429 },
-	{ name = "Options",                     sx = 260, sy = 507 },
-	{ name = "Credits",                     sx = 260, sy = 585 },
-	{ name = "Quit",                        sx = 260, sy = 663 },
+	{ name = "Continue, resume your game",  menuRow = 0 },
+	{ name = "New Game",                    menuRow = 1 },
+	{ name = "Options",                     menuRow = 2 },
+	{ name = "Credits",                     menuRow = 3 },
+	{ name = "Quit",                        menuRow = 4 },
 	{ name = "Mod content",                 sx = 260, sy = 830, family = "bottom",
 	  loaderButton = true },
 	{ name = "Profile",                     sx = 260, sy = 913, family = "bottom" },
 	{ name = "Achievements",                sx = 222, sy = 979, family = "bottom" },
 	{ name = "Statistics",                  sx = 190, sy = 1035, family = "bottom" },
 }
+
+--[[
+	2.13.48: THE FIVE TOP ROWS, FROM THE LOADER'S OWN SOURCE.
+
+	    "I baught a new laptop and this one has resolution 1920x1200 and
+	     scale 125% and the mod is not working well"
+
+	On his new screen - render 1536 x 961, a 16:10 panel where every
+	screen before it was 16:9 - Continue started a new game and Options
+	opened the Credits. His 21:19 log, twice each:
+
+	    21:19:23  Continue, resume your game aimed at (301,354)
+	    21:19:23  window [NewGame_Confirm_Title] shown
+	    21:19:53  Options aimed at (301,459)
+	    21:19:54  text burst of 65 strings: A game from: | SUBSET GAMES
+
+	Every click landed one row low. The measurement was taken through
+	the centre anchor, so its y drifts half a pixel for every pixel the
+	window grows - and the game's menu does not move with the window at
+	all above a threshold. The mod loader says exactly where it is, in
+	modui/mainmenu.lua, and it is the loader's own overlay that catches
+	these clicks so its rect has to match the game's to the pixel:
+
+	    local yOffset = 0
+	    if ScreenSizeX() < 1500 or ScreenSizeY() < 800 then
+	        yOffset = -75
+	    end
+	    btnContinue:pospx(0, yOffset + 285)
+	    btnNewGame:pospx(0, yOffset + 285 + 40 + 10)
+
+	The buttons are 345 wide and 40 tall at x 0, so the row centres are
+	x 172 and y yOffset + 305, one every 50. A step of seventy-five
+	pixels at a threshold is not something a proportional conversion or
+	any anchor can produce, which is why this screen was wrong on a
+	window the measurement had never seen.
+
+	Checked against every render size his logs hold - the law, then what
+	the game actually did:
+
+	    1280 x 721   base -75   Continue 230   his click at 234 resumed
+	                                           the game, three sessions
+	    1536 x 865   base   0   NewGame  355   his click at 359 raised
+	                                           the New Game confirm
+	    1536 x 961   base   0   Credits  455   his click at 459 opened
+	                                           the Credits
+	    1536 x 961   base   0   NewGame  355   his click at 354 raised
+	                                           the New Game confirm
+
+	The last two are what proves the 50-pixel pitch holds out to the
+	fourth row, which the loader itself only models as far as the
+	second. All four land inside the 40-tall row the law names, and the
+	one that was far enough out to cross into the next row is the one he
+	reported.
+
+	The four stops below these keep the bottom anchor from 2.13.28: the
+	loader pins its own button to ScreenSizeY() - 166 and the game's
+	Profile, Achievements and Statistics sit in the same stack.
+--]]
+local LOADER_BTN_X     = 172    -- a 345-wide button at x 0
+local LOADER_ROW_FIRST = 305    -- yOffset + 285, 40 tall
+local LOADER_ROW_PITCH = 50     -- 40 + 10, the loader's own step
+local LOADER_SMALL_Y   = -75    -- the loader's yOffset below the threshold
+
+local function menuRowPoint(row)
+	local base = 0
+	if ScreenSizeX() < 1500 or ScreenSizeY() < 800 then
+		base = LOADER_SMALL_Y
+	end
+	return LOADER_BTN_X, base + LOADER_ROW_FIRST + LOADER_ROW_PITCH * row
+end
+ITBMainMenu.menuRowPointForTest = menuRowPoint
 
 --[[
 	Where to point for a stop.
@@ -56,6 +127,14 @@ local ITEMS = {
 	That beats any measurement, and it is used in preference to one.
 --]]
 local function pointFor(it)
+	--[[
+		2.13.48: the five top rows come from the loader's own geometry,
+		which is the game's. See the note on menuRowPoint above.
+	--]]
+	if it.menuRow ~= nil then
+		local x, y = menuRowPoint(it.menuRow)
+		return x, y, "the mod loader's own button rect"
+	end
 	if it.loaderButton then
 		local x = 172
 		local y = ScreenSizeY() - 166

@@ -144,6 +144,24 @@ ITBHotkeys.MOD_PLAIN_KEYS = {
 	"i", "b", "u", "e", "t", "o", "w", "p", "y", "v", "k", "l", "n",
 }
 
+--[[
+	2.13.48: AND THE FUNCTION KEYS, WHICH THIS CHECK USED TO SKIP.
+
+	It reported "no plain mod key collides with one of them" in the same
+	log that listed "1073741892=TOGGLE_FULLSCREEN" among the game's
+	bindings - and 1073741892 is F11, which the mod was using for the
+	screen-text toggle. The check was right about the letters and blind
+	to everything else, so the one clash that could put the game into
+	full screen, and with it stop every reading taken off the screen,
+	went unnamed through every log it appeared in.
+
+	A list of which function keys the mod claims, so this cannot drift
+	from the chain in init.lua either.
+--]]
+ITBHotkeys.MOD_FUNCTION_KEYS = {
+	"F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10",
+}
+
 function ITBHotkeys.reportKeyClashes()
 	local bound, why = ITBHotkeys.gameBoundKeys()
 	if why ~= nil then
@@ -153,13 +171,18 @@ function ITBHotkeys.reportKeyClashes()
 	end
 
 	local taken = {}
-	for _, letter in ipairs(ITBHotkeys.MOD_PLAIN_KEYS) do
-		local code = SDLKeycodes and SDLKeycodes[letter]
-		if type(code) == "number" and bound[code] ~= nil then
-			taken[#taken + 1] = string.format("%s (the game uses it for %s)",
-				letter:upper(), bound[code])
+	local function sweep(list, upper)
+		for _, name in ipairs(list) do
+			local code = SDLKeycodes and SDLKeycodes[name]
+			if type(code) == "number" and bound[code] ~= nil then
+				taken[#taken + 1] = string.format(
+					"%s (the game uses it for %s)",
+					upper and name:upper() or name, bound[code])
+			end
 		end
 	end
+	sweep(ITBHotkeys.MOD_PLAIN_KEYS, true)
+	sweep(ITBHotkeys.MOD_FUNCTION_KEYS, false)
 
 	local all = {}
 	for code, name in pairs(bound) do
@@ -171,9 +194,9 @@ function ITBHotkeys.reportKeyClashes()
 		#all, table.concat(all, " "))
 
 	if #taken == 0 then
-		LOGF("ITB Hotkeys: no plain mod key collides with one of them")
+		LOGF("ITB Hotkeys: no mod key, letter or function key, collides with one of them")
 	else
-		LOGF("ITB Hotkeys: %d plain mod key(s) COLLIDE with the game: %s",
+		LOGF("ITB Hotkeys: %d mod key(s) COLLIDE with the game: %s",
 			#taken, table.concat(taken, "; "))
 	end
 end
