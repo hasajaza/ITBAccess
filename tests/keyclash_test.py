@@ -73,13 +73,27 @@ def rig(bindings):
         end
         SDLKeycodes.RETURN = 13
 
+        -- 2.13.48: and the function keys, which the loader names the same
+        -- way. SDLK_F1 is 1073741882 and they run on from there, so F11
+        -- is 1073741892 - the code his new laptop's log lists as
+        -- "1073741892=TOGGLE_FULLSCREEN".
+        for i = 1, 12 do
+            SDLKeycodes["F" .. i] = 1073741881 + i
+        end
+
         -- HOTKEY is the loader's enum; Settings.hotkeys is indexed by it.
         HOTKEY = {}
         Settings = { hotkeys = {} }
         local n = 0
         for name, letter in pairs(PY_BIND) do
             HOTKEY[name] = n
-            Settings.hotkeys[n] = string.byte(letter)
+            -- A number is a raw keycode, as the game stores F11; a string
+            -- is a letter.
+            if type(letter) == "number" then
+                Settings.hotkeys[n] = letter
+            else
+                Settings.hotkeys[n] = string.byte(letter)
+            end
             n = n + 1
         end
     """)
@@ -105,7 +119,7 @@ out = logs_of(runtime)
 check("the game's bound keys are written down",
       "the game has 7 key(s) bound" in out, out[:200])
 check("and a verdict is given either way",
-      "no plain mod key collides" in out or "COLLIDE" in out, out[:200])
+      "collides with one of them" in out or "COLLIDE" in out, out[:200])
 
 # -- 2. a real collision is found ---------------------------------------
 # MOD_PLAIN_KEYS carries "i", the full tile read. If a player has bound
@@ -124,7 +138,66 @@ runtime = rig(GAME)
 runtime.execute("ITBHotkeys.reportKeyClashes()")
 out = logs_of(runtime)
 check("none of the mod's plain keys collide with the game's defaults",
-      "no plain mod key collides" in out, out[-240:])
+      "collides with one of them" in out, out[-240:])
+
+# -- 3b. THE FUNCTION KEYS, WHICH THIS CHECK USED TO SKIP ---------------
+#
+# 2.13.48. His new laptop's log holds both halves of the miss in one
+# place:
+#
+#     21:18:59  the game has 20 key(s) bound: ... 1073741892=TOGGLE_FULLSCREEN
+#     21:18:59  no plain mod key collides with one of them
+#     21:21:04  ITB Options: saved Fullscreen off
+#     21:21:04  ITB Key: 1073741892
+#     21:21:06  ITB Options: saved Fullscreen on
+#
+# 1073741892 is F11, the mod's screen-text toggle. The check swept the
+# letters and nothing else, so it cleared a key the game was using - and
+# the cost of that one is high: a game in full screen is a game whose
+# pixels a desktop capture comes back black for, which takes the top bar
+# and the reactor pips with it.
+FULLSCREEN = dict(GAME)
+FULLSCREEN["TOGGLE_FULLSCREEN"] = 1073741892          # F11
+runtime = rig(FULLSCREEN)
+runtime.execute("ITBHotkeys.reportKeyClashes()")
+out = logs_of(runtime)
+check("the game holding F11 is now a clean report, because the mod "
+      "gave the key up",
+      "COLLIDE" not in out and "collides with one of them" in out,
+      "the mod must not claim a key the game has bound: " + out[-240:])
+check("...and the mod no longer claims F11 at all",
+      "F11" not in str(runtime.eval("ITBHotkeys.MOD_FUNCTION_KEYS")
+                       and " ".join(str(v) for v in
+                                    runtime.eval(
+                                        "ITBHotkeys.MOD_FUNCTION_KEYS")
+                                    .values())),
+      "F11 is the game's TOGGLE_FULLSCREEN on his machine")
+
+# The same check must still SEE a function key when the mod does claim
+# one, or it would be blind again rather than fixed.
+F10_TAKEN = dict(GAME)
+F10_TAKEN["SOME_BINDING"] = 1073741891                # F10
+runtime = rig(F10_TAKEN)
+runtime.execute("ITBHotkeys.reportKeyClashes()")
+out = logs_of(runtime)
+check("a function key the mod does claim is named when the game takes it",
+      "COLLIDE" in out and "F10 (the game uses it for SOME_BINDING)" in out,
+      out[-240:])
+
+# And the two actions that were on F11 have somewhere to live.
+with open(os.path.join(SCRIPTS, "init.lua"), encoding="utf-8") as h:
+    init_src = h.read()
+check("the screen-text toggle moved to the Shift of a free key",
+      "ITBScreenText.toggle()" in init_src
+      and "SDLKeycodes.F11" not in init_src,
+      "F11 must not appear as a key branch any more")
+for what, key in (("ITBScreenText.toggle()", "F5"),
+                  ("ITBAim.reportAll()", "F6")):
+    i = init_src.index("SDLKeycodes." + key)
+    j = init_src.index("elseif keycode", i + 10)
+    check("%s is on Shift+%s" % (what.split(".")[1][:-2], key),
+          what in init_src[i:j] and "isShiftDown" in init_src[i:j],
+          "it has to be reachable, which the 2.10.63 note is about")
 
 # -- 4. the list it checks is the mod's plain layer, not the Ctrl one ----
 # The Ctrl layer is deliberately absent: the game binds nothing to Ctrl,

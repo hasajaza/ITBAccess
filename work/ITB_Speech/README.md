@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.13.47. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.13.48. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.13.47 will load and then stay completely silent.
+   ITB_Speech-2.13.48 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -468,7 +468,7 @@ it, such as a squad's description and price or a pilot's ability.
 | F3 | Stop talking |
 | F8 | The most recent window on screen |
 | Shift + F8 | Everything on screen |
-| F11 | Turn automatic reading of new text on or off |
+| Shift + F5 | Turn automatic reading of new text on or off |
 
 ### For reporting bugs
 
@@ -483,7 +483,7 @@ it, such as a squad's description and price or a pilot's ability.
 | Shift + F9 | Click wherever the pointer already is |
 | F10 | What the interface scanner can see |
 | Shift + F10 | What the button prober can see |
-| Shift + F11 | Which stops the game places and which are still measured |
+| Shift + F6 | Which stops the game places and which are still measured |
 | Shift + F4 | On the mech screen: ask whether the game hands Lua a C++ mech object, and compare its bytes with the last press, so a change like installing a core names the bytes it wrote. Anywhere else: ask whether the island's region table is inside the game's own Game object, or behind a pointer it holds. Both are diagnostics: they read memory through memedit, write nothing, and the island one takes up to a minute |
 
 ### The language window
