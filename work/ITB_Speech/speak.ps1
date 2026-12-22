@@ -70,7 +70,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.34.0 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.35.0 started ==="
 
 # ------------------------------------------------------------- win32 glue
 
@@ -470,6 +470,54 @@ function GetWindowInfo() {
     return @{
         OriginX = [double]$p[0]; OriginY = [double]$p[1]
         Width   = [double]$p[2]; Height  = [double]$p[3]
+    }
+}
+
+# 1.35.0: IS THE GAME FULL SCREEN? ASKED OF THE WINDOW, NOT OF A SETTING.
+#
+#     "I think you have a problem with full screen it's giving me on when
+#      it's really off and off when its full screen"
+#
+# Settings.fullscreen is not the game's answer. The mod loader keeps it
+# itself, in modui/root.lua, and its own comment says why:
+#
+#     if keycode == Settings.hotkeys[HOTKEY.TOGGLE_FULLSCREEN] then
+#         Settings.fullscreen = 1 - Settings.fullscreen
+#         -- Game doesn't update settings.lua with new fullscreen status...
+#         -- Only writes to the file once the options menu is dismissed.
+#
+# So every F11 press flips the loader's own copy on the way past, before
+# the game has done anything, and the game only writes the real value
+# when the options menu closes. Flip a stale copy and it is wrong from
+# then on - inverted, and it stays inverted, which is exactly what he
+# describes.
+#
+# The window itself cannot be stale. Full screen in this game is a
+# borderless window the size of the display, so the question is whether
+# the client area covers the monitor it is sitting on. His own geometry,
+# from the same session: 1920x1201 at 0,0 on a 1920x1200 screen is full
+# screen, and 1600x900 at 160,90 is not.
+function DoFullscreenCheck() {
+    try {
+        Add-Type -AssemblyName System.Drawing
+        Add-Type -AssemblyName System.Windows.Forms
+        $w = GetWindowInfo
+        if ($w -eq $null) {
+            Write-Log 'FULLSCREEN: unknown - the game window could not be found'
+            return
+        }
+        $pt  = New-Object System.Drawing.Point([int]$w.OriginX, [int]$w.OriginY)
+        $mon = [System.Windows.Forms.Screen]::FromPoint($pt).Bounds
+        $covers = ($w.OriginX -le $mon.X) -and ($w.OriginY -le $mon.Y) -and
+                  (($w.OriginX + $w.Width)  -ge ($mon.X + $mon.Width)) -and
+                  (($w.OriginY + $w.Height) -ge ($mon.Y + $mon.Height))
+        $word = 'no'
+        if ($covers) { $word = 'yes' }
+        Write-Log ("FULLSCREEN: $word - the game's picture is " +
+            "$($w.Width)x$($w.Height) at $($w.OriginX),$($w.OriginY) " +
+            "on a $($mon.Width)x$($mon.Height) screen at $($mon.X),$($mon.Y)")
+    } catch {
+        Write-Log "FULLSCREEN: unknown - $($_.Exception.Message)"
     }
 }
 
@@ -1846,6 +1894,7 @@ while ($true) {
                         'o'     { DoColours $parts[2] }
                         'q'     { DoPipMap $parts[2] }
                         'p'     { DoClickHere }
+                        'f'     { DoFullscreenCheck }
                         't'     { DoSelfTest }
                         's'     { DoScreenshot }
                         'r'     { DoReadRegion $parts[2] }

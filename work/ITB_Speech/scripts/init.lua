@@ -1,4 +1,4 @@
--- ITB Speech 2.13.51
+-- ITB Speech 2.13.52
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.51",
+	version = "2.13.52",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -953,6 +953,76 @@ local function lastPipsLine()
 	return last
 end
 
+--[[
+	2.13.52: IS THE GAME FULL SCREEN? ASKED OF THE WINDOW.
+
+	    "I think you have a problem with full screen it's giving me on
+	     when it's really off and off when its full screen"
+
+	He is right that the figure cannot be trusted, and it is not the
+	game's figure. The mod loader keeps Settings.fullscreen itself, and
+	modui/root.lua says why in its own comment:
+
+	    if keycode == Settings.hotkeys[HOTKEY.TOGGLE_FULLSCREEN] then
+	        Settings.fullscreen = 1 - Settings.fullscreen
+	        -- Game doesn't update settings.lua with new fullscreen
+	        -- status... Only writes to the file once the options menu
+	        -- is dismissed.
+
+	So F11 flips the loader's own copy as the key goes past, before the
+	game has done anything, and the game writes the true value only when
+	the options menu closes. Flip a stale copy once and every reading
+	after it is inverted, and stays inverted.
+
+	The window cannot be stale. Full screen in this game is a borderless
+	window the size of the display, so the companion compares the client
+	area against the monitor it sits on. From his own 20:02 session:
+	1920x1201 at 0,0 on a 1920x1200 screen is full screen, and 1600x900
+	at 160,90 is not - and the capture is black in the first and works
+	in the second, which is the other half of why this matters.
+
+	onDone is called with true, false, or nil when the companion did not
+	answer.
+--]]
+local function lastFullscreenLine()
+	local f = io.open("mods/ITB_Speech/companion.log", "r")
+	if not f then return nil end
+	local last = nil
+	for line in f:lines() do
+		if line:find("FULLSCREEN: ") then last = line end
+	end
+	f:close()
+	return last
+end
+
+function ITBSpeech.askFullscreen(onDone)
+	local before = lastFullscreenLine()
+	writeLine("f", "?")
+
+	local tries = 0
+	local function look()
+		tries = tries + 1
+		local now = lastFullscreenLine()
+		if now ~= nil and now ~= before then
+			local word = now:match("FULLSCREEN: (%a+)")
+			LOGF("ITB Speech: the window says %s", now:match("FULLSCREEN: (.*)$")
+				or "nothing")
+			if word == "yes" then pcall(onDone, true)
+			elseif word == "no" then pcall(onDone, false)
+			else pcall(onDone, nil) end
+			return
+		end
+		if tries < 8 then
+			modApi:scheduleHook(100, function() pcall(look) end)
+		else
+			LOG("ITB Speech: the companion did not say whether the game is "
+				.. "full screen")
+			pcall(onDone, nil)
+		end
+	end
+	modApi:scheduleHook(120, function() pcall(look) end)
+end
+
 function ITBSpeech.readPips(lines, onDone)
 	local before = lastPipsLine()
 
@@ -1662,7 +1732,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.51: initialization successful")
+	LOG("ITB Speech 2.13.52: initialization successful")
 end
 
 --[[
@@ -3157,7 +3227,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.51)")
+	LOG("ITB Speech: loading successful (2.13.52)")
 end
 
 return speechMod
