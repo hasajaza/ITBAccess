@@ -40,7 +40,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.32.0 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.33.0 started ==="
 
 # ------------------------------------------------------------- win32 glue
 
@@ -1087,6 +1087,39 @@ $script:DigitShapes = @(
     '4=....###....####...#####..###.##.###..##.#######.################.....##......##......##......##.',
     '5=###################.....#######.################......##......##......#####...##########.######.',
     '5=##################......######..#######.......##......##......##......##......##.....##########.',
+    # 1.33.0: EIGHT, FROM HIS OWN LOG, EXACTLY AS THE NOTE ABOVE ASKED.
+    #
+    # "Six, eight and nine appear nowhere in the screenshots, so they
+    # have no pattern ... its shape is written to this log, which is
+    # all anyone needs to add it."
+    #
+    # 21 December, the star box at game (362,7), seven times between
+    # 22:13:47 and 22:15:18, every one of them identical:
+    #
+    # OCR: glyph 18x28 matches no digit (nearest '5' at 22, next 25)
+    # OCR: glyph shape .######.###########...#####...##########.###
+    # ###.###########...#####...#####...#########
+    # #.######.
+    #
+    # Laid out as the 8 by 12 grid it is compared on:
+    #
+    # .######.    ########    ###...##    ###...##
+    # ########    .######.    ########    ###...##
+    # ###...##    ###...##    ########    .######.
+    #
+    # - top loop closed, waist, bottom loop closed, the bottom loop a
+    # row deeper than the top, which is how this font draws an eight.
+    # The saved squad said 8 reputation at 22:14:27.
+    #
+    # Twenty-two cells from the nearest rival was never going to be
+    # accepted, and it should not have been. With the pattern present
+    # each of those seven reads answers 8, and his reputation stops
+    # falling back to a saved figure that can be a mission out of date.
+    #
+    # Six and nine still have none. They are not guessed at here: a
+    # digit with no pattern is left to recognition and then written to
+    # this log, which is how this one arrived.
+    '8=.######.###########...#####...##########.######.###########...#####...#####...##########.######.',
     '7=################......##.....###.....###....###.....###....###....####....###....####....###....',
     '7=################......##.....###.....##.....###.....###.....##....####....###.....###....###....'
 )
@@ -1147,9 +1180,19 @@ function ReadDigitsByShape($mask, [int]$x0, [int]$x1, [int]$rh) {
     }
     if ($run -ge 0) { [void]$starts.Add($run); [void]$ends.Add($x1) }
 
-    # A price is one or two digits. More groups than that means the box is
-    # looking at something else, and shape matching should not be trusted.
-    if (($starts.Count -lt 1) -or ($starts.Count -gt 2)) { return $null }
+    # A price is one or two digits - but the population is four, and
+    # refusing it here is the other half of why that box never read.
+    #
+    # 1.33.0. The guard this replaces was belt and braces; the belt is
+    # the test on each glyph further down, where a digit is accepted
+    # only when it is within eight cells of a pattern AND at least three
+    # cells further from the nearest DIFFERENT digit. That is the test
+    # that was measured - none of the hundred and thirty-three letters
+    # and symbols in the shop and top-bar screenshots was mistaken for a
+    # digit - and it is applied to every group here, with the whole read
+    # refused if any one group fails it. Six is enough for any figure
+    # this game shows and still refuses a box full of words.
+    if (($starts.Count -lt 1) -or ($starts.Count -gt 6)) { return $null }
 
     $out = ''
     for ([int]$i = 0; $i -lt $starts.Count; $i++) {
@@ -1390,7 +1433,34 @@ function DoReadRegion([string]$payload) {
 
         [int]$copies = 1
         if ($digitsOnly -and $cutW -le ($rh * 1.2)) { $copies = 4 }
-        if ($copies -eq 1) { $cutL = 0; $cutR = $rw - 1; $cutW = $rw }
+
+        # 1.33.0: A WIDE FIGURE KEEPS ITS NARROWING. THE PEOPLE BOX IS
+        # WIDE, AND THAT IS THE WHOLE OF WHY IT NEVER READ.
+        #
+        # His 21 December session asked for the population eight times
+        # and every one came back the same:
+        #
+        #     OCR: game (1021,7) 147x37 -> screen (1276,9) 184x46
+        #     OCR: ink 33-165, icon ends 59, digits from 76,
+        #          strip 184 of 184, 1 cop(ies)
+        #     OCR: '' holds no figure, discarded
+        #
+        # The narrowing had already found it: the icon to column 59, the
+        # digits from 76 to 165, a strip 94 wide. Then the four-copy test
+        # - is the strip no wider than 1.2 times its height - said no,
+        # because a four-figure population is twice the width of a one or
+        # two digit price, and the line below threw the narrowing away
+        # along with it. The engine was handed all 184 columns, people
+        # icon included, and answered nothing.
+        #
+        # The copies are what that test was about and they stay as they
+        # were: four small copies side by side is a trick for a glyph too
+        # small to recognise alone, and a 94-wide strip neither needs it
+        # nor fits it. Widening back to the whole box was never part of
+        # that, and only ever cost a reading.
+        if ($copies -eq 1 -and -not ($digitsOnly -and $afterGap -gt 0 -and $lastInk -gt $afterGap)) {
+            $cutL = 0; $cutR = $rw - 1; $cutW = $rw
+        }
 
         Write-Log "OCR: ink $firstInk-$lastInk, icon ends $iconEnd, digits from $afterGap, strip ${cutW} of ${rw}, $copies cop(ies)"
 

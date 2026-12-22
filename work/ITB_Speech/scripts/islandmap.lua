@@ -1834,6 +1834,70 @@ local function readSaveFile()
 		local okLoad, loaded = pcall(function()
 			return modApi:loadIntoEnv(file)
 		end)
+
+		--[[
+			2.13.49: AND IF THE LOADER'S OWN READER WILL NOT OPEN IT,
+			PLAIN LUA IS ASKED BEFORE ANYTHING IS GIVEN UP.
+
+			His new laptop, 21:48 to 22:31, fifteen attempts, every one
+			of them the same:
+
+			    islandmap.lua:1881: the save file is not used for names -
+			    there is no file at C:/Users/hjaza/OneDrive/Documents/
+			    My Games/Into The Breach/profile_Alpha/saveData.lua, and
+			    reading it anyway gave: itb_io.lua:142: Failed to read
+			    file ... as string: callback error
+
+			and with it, every region on the island map:
+
+			    nil at the top left reads region1, name nil
+			    nil at the left, middle reads region0, name nil
+			    ... all eight, every opening
+
+			So he hears "Region at the top left" for all of them. The
+			names are in that file and nothing else has them - the five
+			memory probes settled that in December, and the game's own
+			panel only names the one region under the pointer.
+
+			"callback error" is the loader's Rust reader giving up, not
+			Windows refusing the file: the same OneDrive path read fine
+			on the old laptop, and the 2.11.31 note above has it opening
+			31 seconds after exists() said it was not there. Plain Lua io
+			is a different door onto the same file, it is already how
+			this mod reads companion.log every second, and it costs one
+			open to try.
+
+			The chunk is run with an empty environment, as loadIntoEnv
+			does, so the save's own globals - GAME, GameData, RegionData,
+			SquadData - land in a table of ours and nothing of the save
+			can touch _G.
+		--]]
+		if not okLoad or type(loaded) ~= "table" then
+			local okPlain, plain = pcall(function()
+				local h = io.open(file, "rb")
+				if h == nil then return nil end
+				local text = h:read("*a")
+				h:close()
+				if type(text) ~= "string" or text == "" then return nil end
+				local chunk = loadstring(text, "saveData")
+				if chunk == nil then return nil end
+				local box = {}
+				setfenv(chunk, box)
+				local ranOk = pcall(chunk)
+				if not ranOk then return nil end
+				return box
+			end)
+			if okPlain and type(plain) == "table" then
+				if not I.saidPlainRead then
+					I.saidPlainRead = true
+					LOGF("ITB IslandMap: the loader's own reader could not "
+						.. "open %s, so plain Lua opened it instead and the "
+						.. "island's names came from there", file)
+				end
+				okLoad, loaded = true, plain
+			end
+		end
+
 		if okLoad and type(loaded) == "table" then
 			I.fileAbsentAt = nil
 		elseif not exists then
@@ -2451,9 +2515,15 @@ local function items()
 				be checked against what the player hears.
 			--]]
 			if I.logged and not I.mapLogged then
+				-- 2.13.49: "nil at the top left reads region1, name nil"
+				-- was eight lines of nil per opening and read as though
+				-- the mod were speaking it. It never was - regionLabel
+				-- says "Region at the top left" - so the log says the
+				-- same thing the player hears.
 				LOGF("ITB IslandMap: %s at the %s reads region%d, name %s, "
 					.. "state %s, borders %s",
-					tostring(rname), where, index, tostring(rname), tostring(st),
+					rname or "the region", where, index,
+					rname or "not known yet", tostring(st),
 					table.concat(ITBIslandMap.neighbourIndices(
 						islandIndex(), index), ","))
 			end
