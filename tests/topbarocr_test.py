@@ -208,6 +208,50 @@ check("a region with no name yet no longer logs a bare nil",
       "eight lines of nil per map opening, read as though the mod were "
       "speaking it")
 
+# ----------------------------------------------------------------------
+print()
+print("topbarocr_test: his own failed capture, read end to end")
+
+# ocr_failed_221444.png, which he sent on 22 December: the People box at
+# screen (1276,9) 184x46, saved by the companion at four times with a
+# forty pixel margin. The original pixels come back from it exactly,
+# because the enlargement is nearest-neighbour: the drawn box runs from
+# image (40,40) to (773,221), and sampling the centre of each source
+# pixel through that extent reproduces the companion's own scan to the
+# column - ink 33 to 165, which is what its log line says.
+#
+# Five groups: the people icon at 33-59, then 76-93, 99-115, 121-140 and
+# 146-165. The figure is 2500. The four glyph grids below were computed
+# from that image with the shipped NormaliseGlyph arithmetic.
+HIS_PEOPLE_BOX = [
+    ("2", ".######.###########...##......##.....###....####...####...####...###....####....################"),
+    ("5", "###################.....#######.################......##......##......#####...##########.######."),
+    ("0", "..####...######.###..#####....####....####....####....####....####....#####..###.######...####.."),
+    ("0", "..####...######.###..#####....####....####....####....####....####....#####..###.######...####.."),
+]
+
+reading = ""
+for want, shape in HIS_PEOPLE_BOX:
+    got, best, second = classify(shape)
+    check("the %s in his 2500 reads as a %s" % (want, want),
+          got == want,
+          "read as %s (nearest at %d, next %d)" % (got, best, second))
+    reading = reading + (got or "?")
+check("so the People box reads 2500, where it read nothing eight times",
+      reading == "2500", reading)
+
+# Four groups is the whole point: under the old cap this never got as
+# far as a single glyph.
+check("four digit groups are within the cap that replaced the old two",
+      cap is not None and len(HIS_PEOPLE_BOX) <= int(cap.group(1)),
+      "4 groups against a cap of %s" % (cap and cap.group(1)))
+
+# And the narrowing his capture needed is the one the strip test above
+# asserts: digits from 76, ink to 165, so 74 to 167 - 94 columns.
+w, c = strip(184, 46, 76, 165)
+check("...from the 94 columns his own capture narrows to",
+      w == 94 and c == 1, "strip %d, %d cop(ies)" % (w, c))
+
 print()
 if FAILED:
     print("topbarocr_test: %d FAILED" % len(FAILED))
