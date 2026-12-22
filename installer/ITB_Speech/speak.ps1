@@ -30,6 +30,36 @@ function Write-Log([string]$msg) {
     Add-Content -Path $logPath -Value "$stamp  $msg"
 }
 
+function Get-BlankReason() {
+    # 1.34.0: said in words, once per blank capture, so the next log
+    # names the cause instead of leaving two to choose from.
+    #
+    # 22 December, every reading of the whole session:
+    #
+    #     OCR: the brightest pixel in that box is 0 of 255
+    #     PIPS: the brightest pixel on any of those 15 line(s) is 0 of 255
+    #
+    # while the day before, same laptop, same window geometry, the same
+    # boxes read '5', '0', '1' and '3'. Pure black, not dark - so this is
+    # not a box in the wrong place, it is the whole picture never
+    # arriving.
+    try {
+        [int]$state = 0
+        $hr = [ItbInput]::SHQueryUserNotificationState([ref]$state)
+        if ($hr -ne 0) { return "Windows would not say what is on screen (hr $hr)" }
+        switch ($state) {
+            3 { return "a Direct3D program is holding the screen exclusively (state 3) - the game is in full screen, and a desktop capture of it is black by design; switching the game to windowed gives the pixels back" }
+            4 { return "the screen is being presented to (state 4)" }
+            5 { return "the screen is locked or a secure desktop is up (state 5)" }
+            6 { return "a program is running full screen without Direct3D (state 6)" }
+            7 { return "the display is in a low-power state (state 7)" }
+            default { return "Windows reports nothing special on screen (state $state) - the game is NOT in exclusive full screen, so the black is the window presenting past the desktop, which Windows 11's optimizations for windowed games does" }
+        }
+    } catch {
+        return "the screen state could not be asked for: $($_.Exception.Message)"
+    }
+}
+
 # Only one companion may run. The mod loader loads mods twice - once at the
 # main menu and again when a game starts - so the mod asked for a companion
 # twice in the 0.28.0 session (14:42:02 and 14:42:28) and both spoke every
@@ -40,7 +70,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.33.0 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.34.0 started ==="
 
 # ------------------------------------------------------------- win32 glue
 
@@ -66,6 +96,17 @@ public class ItbInput {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern IntPtr LoadLibrary(string path);
     [DllImport("kernel32.dll")] public static extern uint GetLastError();
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+
+    // 1.34.0: WHICH KIND OF BLACK.
+    //
+    // A capture that comes back with no pixel above zero has two causes
+    // and the picture cannot tell them apart: the game is presenting
+    // straight to the display and the desktop never sees its pixels, or
+    // the desktop capture itself is dead. Windows already knows which.
+    // SHQueryUserNotificationState answers 3, QUNS_RUNNING_D3D_FULL_SCREEN,
+    // while a Direct3D program holds the screen exclusively, and
+    // something else when it does not.
+    [DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int state);
 
     [DllImport("user32.dll")] public static extern void keybd_event(
         byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
@@ -894,6 +935,7 @@ function DoPips([string]$payload) {
         # nothing above 60 anywhere.
         if ($maxLum -lt 60) {
             Write-Log "PIPS: the brightest pixel on any of those $count line(s) is $maxLum of 255 - the screen could not be captured, so no pip was read"
+            Write-Log "PIPS: $(Get-BlankReason)"
             Write-Log "PIPS: blank"
             return
         }
@@ -1371,6 +1413,7 @@ function DoReadRegion([string]$payload) {
         if ($maxLum -lt 60) {
             $qb = ($parts.Count -ge 8 -and $parts[7].Trim() -eq 'quiet')
             Write-Log "OCR: the brightest pixel in that box is $maxLum of 255 - the screen could not be captured, so nothing was read"
+            Write-Log "OCR: $(Get-BlankReason)"
             try {
                 $blankKeep = Join-Path $root ("capture_blank_{0}.png" -f (Get-Date -Format 'HHmmss'))
                 $grab.Save($blankKeep, [System.Drawing.Imaging.ImageFormat]::Png)
