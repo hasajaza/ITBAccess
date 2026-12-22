@@ -297,7 +297,34 @@ end
 
 local function verifyToggle(item, before)
 	reload()
+	--[[
+		2.13.52: the reload's own value, not the prediction.
+
+		stateWords reads the pending table first, and flipPending has
+		just written the predicted value into it - so this check used to
+		compare the prediction with the state before the press, which
+		always differ, and it confirmed the prediction out loud whatever
+		the game had done. A click that missed the box was reported as a
+		successful toggle, twice.
+
+		pending is set aside for the length of the read, so what comes
+		back is the game's own figure.
+	--]]
+	local held = pending[item.name]
+	pending[item.name] = nil
 	local after = stateWords(item)
+	if after == nil then
+		pending[item.name] = held
+	elseif held ~= nil and after ~= nil then
+		local predicted = (tonumber(held) or 0) ~= 0
+		if item.invert then predicted = not predicted end
+		local saidOn = (after == "on")
+		if saidOn ~= predicted then
+			LOGF("ITB Options: %s - the press was announced as %s and the "
+				.. "game says %s, so the game is believed", item.name,
+				predicted and "on" or "off", after)
+		end
+	end
 	LOGF("ITB Options: %s clicked, shown as %s -> %s", item.name,
 		tostring(before), tostring(after))
 	if after ~= nil and after ~= before then
@@ -411,14 +438,55 @@ function ITBOptions.install()
 			fresh = neu
 			pending = {}
 			local changed = {}
+			local fullWord = nil
 			for _, it in ipairs(ITEMS) do
 				if it.key and old[it.key] ~= neu[it.key] then
-					changed[#changed + 1] = it.name .. " " .. (stateWords(it) or "changed")
+					local words = stateWords(it) or "changed"
+					if it.key == "fullscreen" then fullWord = words end
+					changed[#changed + 1] = it.name .. " " .. words
 				end
 			end
 			if #changed > 0 then
 				ITBSpeech.say("Saved: " .. table.concat(changed, ", "), false)
 				LOGF("ITB Options: saved %s", table.concat(changed, ", "))
+			end
+
+			--[[
+				2.13.52: AND THE WINDOW IS ASKED, BECAUSE THIS FIGURE IS
+				NOT THE GAME'S.
+
+				    "it's giving me on when it's really off and off when
+				     its full screen"
+
+				Settings.fullscreen is the mod loader's own copy. Its
+				F11 handler in modui/root.lua does
+
+				    Settings.fullscreen = 1 - Settings.fullscreen
+
+				as the key goes past, before the game has done anything,
+				and its own comment says the game writes the real value
+				only when the options menu is dismissed. Flip a stale
+				copy once and every reading after it is inverted and
+				stays inverted. His 20:02 session is three F11 presses
+				in seven seconds with no options menu in sight.
+
+				So the saved figure is still said at once - it is what
+				the player pressed for and it is usually right - and the
+				window is asked straight after. If the two disagree, the
+				window wins and says so, because a borderless window the
+				size of the display cannot be stale.
+			--]]
+			if fullWord ~= nil and ITBSpeech.askFullscreen ~= nil then
+				local said = fullWord
+				ITBSpeech.askFullscreen(function(isOn)
+					if isOn == nil then return end
+					local truth = isOn and "on" or "off"
+					LOGF("ITB Options: Fullscreen - the setting says %s and "
+						.. "the window says %s", said, truth)
+					if truth ~= said then
+						ITBSpeech.sayf("Correction, fullscreen is %s", truth)
+					end
+				end)
 			end
 		end)
 	end)
