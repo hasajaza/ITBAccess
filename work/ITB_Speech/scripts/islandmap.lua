@@ -1873,28 +1873,85 @@ local function readSaveFile()
 			can touch _G.
 		--]]
 		if not okLoad or type(loaded) ~= "table" then
-			local okPlain, plain = pcall(function()
-				local h = io.open(file, "rb")
-				if h == nil then return nil end
-				local text = h:read("*a")
-				h:close()
-				if type(text) ~= "string" or text == "" then return nil end
-				local chunk = loadstring(text, "saveData")
-				if chunk == nil then return nil end
-				local box = {}
-				setfenv(chunk, box)
-				local ranOk = pcall(chunk)
-				if not ranOk then return nil end
-				return box
-			end)
-			if okPlain and type(plain) == "table" then
-				if not I.saidPlainRead then
-					I.saidPlainRead = true
-					LOGF("ITB IslandMap: the loader's own reader could not "
-						.. "open %s, so plain Lua opened it instead and the "
-						.. "island's names came from there", file)
+			local function plainRead(path)
+				local okPlain, plain = pcall(function()
+					local h = io.open(path, "rb")
+					if h == nil then return nil end
+					local text = h:read("*a")
+					h:close()
+					if type(text) ~= "string" or text == "" then return nil end
+					local chunk = loadstring(text, "saveData")
+					if chunk == nil then return nil end
+					local box = {}
+					setfenv(chunk, box)
+					local ranOk = pcall(chunk)
+					if not ranOk then return nil end
+					return box
+				end)
+				if okPlain and type(plain) == "table" then return plain end
+				return nil
+			end
+
+			--[[
+				2.13.50: AND THE SAME PATH WITH ONEDRIVE TAKEN OUT OF IT,
+				OR PUT INTO IT.
+
+				Two different things can put the names out of reach and
+				his log cannot tell them apart:
+
+				  - the file is where the loader says and its own reader
+				    will not open it. plainRead above answers that.
+				  - the file is not there at all, because Windows moved
+				    Documents into OneDrive (or did not, and the game
+				    thinks it did). Then there is nothing to open at the
+				    path the loader hands us, and the file is sitting at
+				    the same path with OneDrive added or removed.
+
+				His was C:/Users/hjaza/OneDrive/Documents/My Games/Into
+				The Breach/profile_Alpha/saveData.lua, and fileExists
+				said no file - which is the second shape, though the
+				note from 2.11.31 is that fileExists has lied before.
+
+				Rather than ask him which, both are tried. It costs one
+				io.open of a path that usually is not there, only after
+				everything else has already failed, and whichever one
+				opens is named in the log so the next report says plainly
+				where his saves actually live.
+			--]]
+			local tries = { file }
+			local swapped = nil
+			if file:find("/OneDrive/Documents/", 1, true) then
+				swapped = file:gsub("/OneDrive/Documents/", "/Documents/")
+			elseif file:find("\\OneDrive\\Documents\\", 1, true) then
+				swapped = file:gsub("\\OneDrive\\Documents\\", "\\Documents\\")
+			elseif file:find("/Documents/", 1, true) then
+				swapped = file:gsub("/Documents/", "/OneDrive/Documents/")
+			elseif file:find("\\Documents\\", 1, true) then
+				swapped = file:gsub("\\Documents\\", "\\OneDrive\\Documents\\")
+			end
+			if swapped ~= nil and swapped ~= file then
+				tries[#tries + 1] = swapped
+			end
+
+			for _, path in ipairs(tries) do
+				local plain = plainRead(path)
+				if plain ~= nil then
+					if not I.saidPlainRead then
+						I.saidPlainRead = true
+						LOGF("ITB IslandMap: the loader's own reader could "
+							.. "not open %s, so plain Lua opened %s instead "
+							.. "and the island's names came from there",
+							file, path)
+					end
+					okLoad, loaded = true, plain
+					break
 				end
-				okLoad, loaded = true, plain
+			end
+			if not okLoad and not I.saidTriedPaths then
+				I.saidTriedPaths = true
+				LOGF("ITB IslandMap: plain Lua could not open it either - "
+					.. "tried %d path(s): %s", #tries,
+					table.concat(tries, " | "))
 			end
 		end
 

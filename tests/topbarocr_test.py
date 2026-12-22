@@ -189,7 +189,7 @@ print("topbarocr_test: the island's names, when the loader will not open "
       "the save")
 
 check("plain Lua is asked before the names are given up on",
-      "io.open(file, \"rb\")" in island and "loadstring(text" in island)
+      "io.open(path, \"rb\")" in island and "loadstring(text" in island)
 check("...into an environment of its own, as loadIntoEnv does",
       "setfenv(chunk, box)" in island,
       "nothing in the save may touch _G")
@@ -200,7 +200,7 @@ check("...and it says so once, not every second",
       "I.saidPlainRead" in island)
 check("the loader's own reader is still tried first",
       island.index("modApi:loadIntoEnv(file)")
-      < island.index("io.open(file, \"rb\")"),
+      < island.index("io.open(path, \"rb\")"),
       "it works everywhere else and costs nothing")
 check("a region with no name yet no longer logs a bare nil",
       'rname or "the region"' in island
