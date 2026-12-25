@@ -24,8 +24,8 @@
 -- may not be the usual one, and anything read off it could be wrong.
 --
 -- One screen at a time: a screen makes a set, adds its buffers, and hands
--- its key presses to ITBBuffers.key. The island map was the first and the
--- mech screen (2.15.0) the second.
+-- its key presses to ITBBuffers.key. The island map was the first, the
+-- mech screen (2.15.0) the second and the fight (2.16.0) the third.
 
 ITBBuffers = {}
 
@@ -81,6 +81,7 @@ local function rebuild(self, b, ctx)
 		end
 	end
 	b.items = items
+	b.stamp = self.now
 	if was ~= nil and items[b.pos] ~= was then
 		for i, line in ipairs(items) do
 			if line == was then b.pos = i break end
@@ -136,10 +137,21 @@ local function speak(self, b, withLabel)
 		self.pressed or "?", b.key, b.pos, #b.items, line)
 end
 
+--[[
+	2.16.0: a set may carry a stamp, a function whose answer changes when
+	anything its buffers read has changed. A buffer is then built again when
+	the stamp is new, and kept when it is not. Without one a buffer is built
+	when it is entered, and on every press if it is live.
+--]]
+local function stale(self, b)
+	if b.live or b.items == nil then return true end
+	return self.stamp ~= nil and b.stamp ~= self.now
+end
+
 function Set:moveItem(step, ctx)
 	local b = self:current(ctx)
 	if b == nil then ITBSpeech.say("Nothing to review here.") return end
-	if b.live or b.items == nil then rebuild(self, b, ctx) end
+	if stale(self, b) then rebuild(self, b, ctx) end
 
 	-- A buffer nobody has heard yet starts at its first line.
 	if not b.heard then speak(self, b, true) return end
@@ -163,7 +175,7 @@ function Set:moveBuffer(step, ctx)
 		end
 	end
 	local b = self.list[self.at]
-	rebuild(self, b, ctx)
+	if self.stamp == nil or stale(self, b) then rebuild(self, b, ctx) end
 	speak(self, b, true)
 end
 
@@ -215,7 +227,11 @@ function ITBBuffers.key(set, keycode, focus)
 	end
 
 	local step, change, name
-	if keycode == K.PAGEDOWN then step, name = 1, "Page Down"
+	if set.map ~= nil then
+		-- 2.16.0: a screen with keys of its own. The fight has them.
+		step, change, name = set.map(keycode)
+		if step == nil and change == nil then return false end
+	elseif keycode == K.PAGEDOWN then step, name = 1, "Page Down"
 	elseif keycode == K.PAGEUP then step, name = -1, "Page Up"
 	elseif keycode == K.ARROW_UP or keycode == K.ARROW_DOWN
 		or keycode == K.ARROW_LEFT or keycode == K.ARROW_RIGHT then
@@ -238,6 +254,7 @@ function ITBBuffers.key(set, keycode, focus)
 
 	set.pressed = name      -- for the log, which used to give only the line
 	local ok, err = pcall(function()
+		if set.stamp ~= nil then set.now = set.stamp() end
 		local visit, key, ctx, unheard = focus()
 		set:bind(visit, key, ctx, unheard)
 		if step ~= nil then set:moveItem(step, ctx)

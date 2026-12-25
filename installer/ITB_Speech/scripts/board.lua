@@ -26,8 +26,40 @@ ITBBoard = {
 	vekIndex  = 0,
 }
 
-local say  = function(t, i) ITBSpeech.say(t, i) end
-local sayf = function(...)  ITBSpeech.sayf(...) end
+--[[
+	2.16.0: the same readings as a list of lines, for the review buffers.
+
+	linesFrom runs one of the readers below with its voice turned off and
+	hands back what it was about to say. A reader that builds its sentence
+	from parts leaves the parts in sink.lines; one that does not is given
+	back as the sentences it said. With no sink, which is every key there
+	has ever been here, nothing is different.
+--]]
+local sink = nil
+local say  = function(t, i)
+	if sink ~= nil then sink.said[#sink.said + 1] = tostring(t) return end
+	ITBSpeech.say(t, i)
+end
+local sayf = function(...)
+	if sink ~= nil then
+		sink.said[#sink.said + 1] = string.format(...)
+		return
+	end
+	ITBSpeech.sayf(...)
+end
+
+function ITBBoard.linesFrom(fn)
+	local mine = { said = {} }
+	local before = sink
+	sink = mine
+	local ok, err = pcall(fn)
+	sink = before
+	if not ok then
+		LOGF("ITB Board: a reader failed while its lines were taken: %s",
+			tostring(err))
+	end
+	return mine.lines or mine.said
+end
 
 local COLS = { "A", "B", "C", "D", "E", "F", "G", "H" }
 
@@ -3420,7 +3452,13 @@ function ITBBoard.tileFull(p)
 		if ok and type(w) == "table" then
 			local names = {}
 			for i = 1, 2 do
-				if w[i] then names[#names + 1] = tostring(w[i]) end
+				if w[i] then
+					-- 2.16.0: by name. This said "Prime_Punchmech_B".
+					local id = tostring(w[i])
+					local base = id:match("^(.-)_A?B?$") or id
+					names[#names + 1] = skillText(id .. "_Name")
+						or skillText(base .. "_Name") or id
+				end
 			end
 			if #names > 0 then
 				parts[#parts + 1] = "weapons " .. table.concat(names, ", ")
@@ -3617,6 +3655,7 @@ function ITBBoard.tileFull(p)
 		if boardIs("IsDangerous", p) then parts[#parts + 1] = "dangerous" end
 	end
 
+	if sink ~= nil then sink.lines = parts end
 	return table.concat(parts, ". ")
 end
 
@@ -3895,6 +3934,8 @@ local function unitPhrase(pawn, extra)
 	end
 	return bit
 end
+
+function ITBBoard.cursorPoint() return ensureCursor() end
 
 local function sayUnitList(team, countWord, noneWord)
 	if not inMission() then say("Not in a mission") return end
@@ -5194,6 +5235,8 @@ function ITBBoard.readThreats()
 	local ids   = pawnIdList(TEAM_ENEMY)
 	local lines = {}       -- the attacks themselves
 	local lineTargetKey = {} -- 2.10.17: the tile each line is about
+	local lineOwner = {}   -- 2.16.0: the unit each line is about
+	local tileBits = nil   -- 2.16.0: the marked tiles, one by one
 	local extras = {}      -- everything else worth knowing
 	local attacker = {}    -- tile -> the unit attacking it
 
@@ -5284,6 +5327,7 @@ function ITBBoard.readThreats()
 				if dmg then bit = bit .. string.format(", damage %d", dmg) end
 				lines[#lines + 1] = bit
 				lineTargetKey[#lines] = target.x .. "," .. target.y
+				lineOwner[bit] = id
 			end
 		end
 	end
@@ -5915,6 +5959,7 @@ function ITBBoard.readThreats()
 			-- read out last, after the idle Vek and the spawn count.
 			table.insert(extras, 1, string.format("%d tile%s about to be hit: %s",
 				#bits, (#bits == 1) and "" or "s", table.concat(bits, ", ")))
+			tileBits = bits
 		end
 	end
 
@@ -5965,6 +6010,33 @@ function ITBBoard.readThreats()
 		they are where the damage will land. So when any tile is marked,
 		the queue's version is dropped entirely rather than argued with.
 	--]]
+	--[[
+		2.16.0: the same, one attack to a line, for the review buffer. The
+		vek go in the order their attacks appeared, which is the order they
+		attack in; T itself is left as it is.
+	--]]
+	if sink ~= nil and (#lines > 0 or #extras > 0) then
+		local out = {}
+		local ranked = {}
+		for n, l in ipairs(lines) do
+			ranked[n] = { id = lineOwner[l] or 0, text = l }
+		end
+		if ITBBoard.inOrderSeen ~= nil then ranked = ITBBoard.inOrderSeen(ranked) end
+		for _, e in ipairs(ranked) do out[#out + 1] = e.text end
+		if #lines == 0 and #marked == 0 then out[1] = "No attacks queued" end
+		for n, l in ipairs(extras) do
+			if n == 1 and tileBits ~= nil then
+				for _, b in ipairs(tileBits) do
+					out[#out + 1] = b
+				end
+			else
+				out[#out + 1] = l
+			end
+		end
+		sink.lines = out
+		return
+	end
+
 	local all = {}
 	for _, l in ipairs(lines) do all[#all + 1] = l end
 	for _, l in ipairs(extras) do all[#all + 1] = l end
@@ -7210,29 +7282,13 @@ end
 	that is the whole reason the watcher exists, and 2.10.39 is the
 	reminder of what happens when something is believed without it.
 --]]
-function ITBBoard.readAttackOrder()
-	if not inMission() then say("Not in a mission") return end
-
-	if AO.beaten then
-		LOG("ITB Board: attack order asked for, but an enemy turn has "
-			.. "already contradicted pawn id order, so none is given")
-		say("An enemy turn did not match the expected order, so the mod "
-			.. "will not state one. The log has that turn.")
-		return
-	end
-
-	local queued = aoQueuedOnly(aoSnapshot())
-	if #queued == 0 then
-		LOG("ITB Board: attack order asked for, nothing queued")
-		say("No vek has an attack queued, so there is no order yet.")
-		return
-	end
-
-	--[[
-		The phases ahead of the vek, so the numbers match the badges.
-		Each is only counted when the board will actually run it, which
-		is the same test the turn-order line already makes.
-	--]]
+--[[
+	The phases ahead of the vek, so the numbers match the badges. Each is
+	only counted when the board will actually run it, which is the same test
+	the turn-order line already makes. (2.16.0: out of readAttackOrder, so
+	that the Enemies buffer counts from the same place.)
+--]]
+local function earlierPhases()
 	local before = {}
 	pcall(function()
 		local size = Board:GetSize()
@@ -7253,6 +7309,30 @@ function ITBBoard.readAttackOrder()
 			before[#before + 1] = envName or "the environment"
 		end
 	end)
+	return before
+end
+
+function ITBBoard.inOrderSeen(list) return aoBySeen(list) end
+
+function ITBBoard.readAttackOrder()
+	if not inMission() then say("Not in a mission") return end
+
+	if AO.beaten then
+		LOG("ITB Board: attack order asked for, but an enemy turn has "
+			.. "already contradicted pawn id order, so none is given")
+		say("An enemy turn did not match the expected order, so the mod "
+			.. "will not state one. The log has that turn.")
+		return
+	end
+
+	local queued = aoQueuedOnly(aoSnapshot())
+	if #queued == 0 then
+		LOG("ITB Board: attack order asked for, nothing queued")
+		say("No vek has an attack queued, so there is no order yet.")
+		return
+	end
+
+	local before = earlierPhases()
 
 	--[[
 		2.11.25: THE TRAIN GOES AFTER THE VEK, NOT BEFORE THEM.
@@ -7590,7 +7670,9 @@ function ITBBoard.readMission()
 			end
 		end
 
-		if #spoken > 0 then
+		if #spoken > 0 and sink ~= nil then
+			for _, one in ipairs(spoken) do parts[#parts + 1] = one end
+		elseif #spoken > 0 then
 			parts[#parts + 1] = table.concat(spoken, ". ")
 		elseif #list > 0 then
 			parts[#parts + 1] = string.format(
@@ -7767,8 +7849,282 @@ function ITBBoard.readMission()
 	if #parts == 0 then
 		say("No mission information available")
 	else
+		if sink ~= nil then sink.lines = parts end
 		say(table.concat(parts, ". "))
 	end
+end
+
+--[[
+	WHAT THE REVIEW BUFFERS READ DURING A FIGHT (2.16.0).
+
+	Each of these gives a list of lines. The threats, the mission, the
+	environment and the tile come out of the very functions behind T, O,
+	Ctrl E and I, through linesFrom, so a buffer and a key cannot say two
+	different things about one board. The two below have no key that says
+	quite the same: every vek with what it is about to do, and every unit
+	of his with whether it can still act.
+--]]
+local function markedPoints()
+	local marks = {}
+	pcall(function()
+		local size = Board:GetSize()
+		for y = 0, size.y - 1 do
+			for x = 0, size.x - 1 do
+				local p = Point(x, y)
+				if boardIs("IsTargeted", p) == true
+					or boardIs("IsDangerous", p) == true then
+					marks[#marks + 1] = p
+				end
+			end
+		end
+	end)
+	return marks
+end
+
+local function victimWords(p)
+	local who = boardGet("GetPawn", p)
+	if who then return label(p) .. " where " .. pawnName(who) .. " stands" end
+	if boardIs("IsBuilding", p) then return label(p) .. ", a building" end
+	return label(p)
+end
+
+local function keyPoint(key)
+	local x, y = tostring(key):match("^(%-?%d+),(%-?%d+)$")
+	if x == nil then return nil end
+	return Point(tonumber(x), tonumber(y))
+end
+
+function ITBBoard.enemyLines()
+	local ids = pawnIdList(TEAM_ENEMY)
+	if #ids == 0 then return { "No vek on the board" } end
+
+	-- What the marks on the board are, by the unit that makes them.
+	local does = {}
+	local marks = markedPoints()
+	if #marks > 0 then
+		for key, e in pairs(explainMarks(marks)) do
+			local p = keyPoint(key)
+			for _, h in ipairs((p ~= nil and e.hits) or {}) do
+				if h.id ~= nil then
+					does[h.id] = does[h.id] or {}
+					local words = string.format("%s for %s damage",
+						victimWords(p), tostring(h.damage))
+					if #e.hits > 1 then
+						words = words .. string.format(", %s in total from %d "
+							.. "attackers", tostring(e.damage), #e.hits)
+					end
+					table.insert(does[h.id], { key = key, words = words })
+				end
+			end
+		end
+	end
+
+	local queued, idle = {}, {}
+	for _, id in ipairs(ids) do
+		local pawn = Board:GetPawn(id)
+		if pawn then
+			local e = { id = id, pawn = pawn }
+			if aoQueued(pawn) or does[id] ~= nil then queued[#queued + 1] = e
+			else idle[#idle + 1] = e end
+		end
+	end
+	queued = aoBySeen(queued)
+
+	--[[
+		The number is the one Ctrl A gives and the game draws, counted from
+		0 with fire and the environment ahead of the vek. Once a turn has
+		contradicted the order no number is given, as Ctrl A gives none.
+	--]]
+	local first = #earlierPhases()
+	local out = {}
+	for i, e in ipairs(queued) do
+		local bit = unitPhrase(e.pawn, statusWords(e.pawn, true))
+		local hits = does[e.id]
+		if hits ~= nil then
+			table.sort(hits, function(a, b) return a.key < b.key end)
+			local words = {}
+			for _, h in ipairs(hits) do words[#words + 1] = h.words end
+			bit = bit .. ". About to hit " .. table.concat(words, " and ")
+		else
+			local shot = nil
+			pcall(function() shot = ITBBoard.queuedShot(e.pawn) end)
+			local words = {}
+			if shot ~= nil then
+				pcall(function() words = ITBBoard.shotWords(shot.hits) or {} end)
+			end
+			bit = bit .. ((#words > 0)
+				and (". About to hit " .. table.concat(words, " and "))
+				or ". It has an attack queued")
+		end
+		if not AO.beaten then bit = (first + i - 1) .. ", " .. bit end
+		out[#out + 1] = bit
+	end
+	for _, e in ipairs(idle) do
+		out[#out + 1] = unitPhrase(e.pawn, statusWords(e.pawn, true))
+			.. ". No attack queued"
+	end
+	return out
+end
+
+local function ownIds()
+	local out, seen = {}, {}
+	for _, team in ipairs({ TEAM_MECH, TEAM_PLAYER }) do
+		for _, id in ipairs((type(team) == "number") and pawnIdList(team) or {}) do
+			if not seen[id] then
+				seen[id] = true
+				out[#out + 1] = id
+			end
+		end
+	end
+	return out, seen
+end
+
+local function ownLine(pawn)
+	local name = pawnName(pawn)
+	if pawnIs(pawn, "IsDead") then return name .. ", destroyed" end
+	local sp = pawnGet(pawn, "GetSpace")
+	if sp == nil or not isPoint(sp) or sp.x < 0 then
+		return name .. ", not on the board yet"
+	end
+
+	local marks = statusWords(pawn, true)
+	local mv = pawnGet(pawn, "GetMoveSpeed")
+	if mv then table.insert(marks, 1, "move " .. tostring(mv)) end
+	local bit = unitPhrase(pawn, marks)
+	if ITBWeapons == nil or trait(pawn, "IsNeutral", "Neutral") then return bit end
+	if ITBWeapons.canAct(pawn) == false then return bit .. ". Turn over" end
+	if ITBWeapons.hasMoved(pawn) then return bit .. ". Has moved, can still act" end
+	return bit .. ". Has not moved"
+end
+
+function ITBBoard.ownLines()
+	local out = {}
+	for _, id in ipairs((ownIds())) do
+		local pawn = Board:GetPawn(id)
+		if pawn then out[#out + 1] = ownLine(pawn) end
+	end
+	if #out == 0 then out[1] = "No mechs on the board" end
+	return out
+end
+
+-- The unit the game has selected; failing that, his unit under the cursor.
+local function selectedOwn()
+	local _, mine = ownIds()
+	local id = nil
+	pcall(function() id = Board:GetSelectedPawnId() end)
+	if id ~= nil and mine[id] then return Board:GetPawn(id) end
+	local under = ITBBoard.cursor and boardGet("GetPawn", ITBBoard.cursor) or nil
+	if under ~= nil then
+		local ok, uid = pcall(function() return under:GetId() end)
+		if ok and mine[uid] then return under end
+	end
+	return nil
+end
+
+function ITBBoard.selectedLines()
+	local pawn = selectedOwn()
+	if pawn == nil then
+		return { "No unit of yours is selected. A, S and D select your mechs" }
+	end
+	local out = { ownLine(pawn) }
+
+	local weapons = {}
+	pcall(function() weapons = pawn:GetPoweredWeapons() or {} end)
+	for i = 1, 2 do
+		local id = weapons[i]
+		if type(id) == "string" and id ~= "" then
+			-- "_A", "_B" and "_AB" are the fitted upgrades; the name and the
+			-- words belong to the weapon without them, the damage to the
+			-- weapon with them.
+			local base = id:match("^(.-)_A?B?$") or id
+			if base == "" or rawget(_G, base) == nil then base = id end
+			local def = rawget(_G, id) or rawget(_G, base)
+			local bits = { string.format("Weapon %d, %s", i,
+				skillText(base .. "_Name") or base) }
+			local dmg = type(def) == "table" and def.Damage or nil
+			if type(dmg) == "number" and dmg > 0 then
+				bits[#bits + 1] = "damage " .. dmg
+			end
+			local uses = ITBWeapons and ITBWeapons.usesPhrase(pawn, i) or nil
+			if uses then bits[#bits + 1] = uses end
+			out[#out + 1] = table.concat(bits, ", ")
+			local blurb = ITBWeapons and ITBWeapons.weaponBlurb(pawn, i) or nil
+			if blurb then out[#out + 1] = blurb end
+		end
+	end
+	local why = nil
+	pcall(function() why = ITBWeapons.attackRefusal(pawn) end)
+	if type(why) == "string" then out[#out + 1] = why end
+	return out
+end
+
+function ITBBoard.threatLines()
+	return ITBBoard.linesFrom(ITBBoard.readThreats)
+end
+
+function ITBBoard.missionLines()
+	local out = {}
+	for _, fn in ipairs({ ITBBoard.readMission, ITBBoard.readEnvironment,
+		ITBBoard.readSpawns }) do
+		for _, line in ipairs(ITBBoard.linesFrom(fn)) do out[#out + 1] = line end
+	end
+	return out
+end
+
+function ITBBoard.tileLines(p)
+	local parts = ITBBoard.linesFrom(function() ITBBoard.tileFull(p) end)
+	local tips = {}
+	pcall(function() tips = ITBBoard.tileTips(p) or {} end)
+	local out = {}
+	for i, w in ipairs(parts) do
+		-- The square and what is on it are one line.
+		if i == 2 then out[1] = out[1] .. ", " .. w
+		else out[#out + 1] = w end
+	end
+	for _, t in ipairs(tips) do out[#out + 1] = t end
+	return out
+end
+
+--[[
+	Everything above can only change when one of these does. Asked on each
+	press, so that a buffer is built again after a move, a push or a new
+	turn and not otherwise: working out the threats fires every vek's
+	weapon on paper.
+--]]
+function ITBBoard.stamp()
+	local bits = {}
+	local function add(v) bits[#bits + 1] = tostring(v) end
+	pcall(function() add(Game:GetTurnCount()) add(Game:GetTeamTurn()) end)
+	pcall(function() add(Game:GetPower():GetValue()) end)
+	pcall(function() add(Board:GetSelectedPawnId()) end)
+	pcall(function()
+		for _, id in ipairs(extract_table(Board:GetPawns(TEAM_ANY or -1))) do
+			local pawn = Board:GetPawn(id)
+			if pawn then
+				local p = pawn:GetSpace()
+				add(id) add(p.x) add(p.y)
+				add(pawnGet(pawn, "GetHealth")) add(aoQueued(pawn))
+				add(pawnIs(pawn, "IsActive"))
+				add(table.concat(statusWords(pawn, true), "/"))
+				if ITBWeapons then add(ITBWeapons.hasMoved(pawn)) end
+			end
+		end
+	end)
+	pcall(function()
+		local size = Board:GetSize()
+		for y = 0, size.y - 1 do
+			for x = 0, size.x - 1 do
+				local p = Point(x, y)
+				local n = 0
+				for i, call in ipairs({ "IsTargeted", "IsDangerous", "IsFire",
+					"IsSmoke", "IsAcid", "IsSpawning" }) do
+					if boardIs(call, p) == true then n = n + 2 ^ (i - 1) end
+				end
+				add(n) add(boardGet("GetTerrain", p)) add(boardGet("GetHealth", p))
+			end
+		end
+	end)
+	return table.concat(bits, ",")
 end
 
 function ITBBoard.readWeapons()
