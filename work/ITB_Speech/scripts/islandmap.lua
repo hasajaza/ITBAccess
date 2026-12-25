@@ -703,6 +703,10 @@ local function readPictureNumber(name)
 				end
 				return
 			end
+			-- 2.14.0: kept for the Resources buffer, which reads nothing
+			-- off the screen itself.
+			I.liveRead = I.liveRead or {}
+			I.liveRead[name] = n
 			if name == "Reputation" then
 				ITBSpeech.sayf("%d reputation", n)
 			else
@@ -3114,7 +3118,12 @@ local function focusItem(isRetry)
 	end
 
 	-- A retry is the same item again; its name has already been said.
-	if not isRetry then I.tryIndex = 0 end
+	-- visit: which arrival this is, so the review buffers know the focus
+	-- has moved and a retry of the same region does not lose his place.
+	if not isRetry then
+		I.tryIndex = 0
+		I.visit = (I.visit or 0) + 1
+	end
 
 	-- Which item the arrows actually landed on, so a stuck cursor can be
 	-- told apart from a stuck reading.
@@ -4127,6 +4136,12 @@ local function focusItem(isRetry)
 					-- The environment is drawn on the map at all times, so it
 					-- only belongs to a region that actually opened a panel.
 					if env and panelChanged and it.kind == "region"
+						and it.index ~= nil then
+						-- 2.14.0: kept for the Region buffer, said or not.
+						I.regionEnv = I.regionEnv or {}
+						I.regionEnv[it.index] = env
+					end
+					if env and panelChanged and it.kind == "region"
 						and not ITBScreenText.spokenRecently("Env", 3) then
 						parts[#parts + 1] = "Warning, " .. env
 					end
@@ -4347,6 +4362,12 @@ local function clearPanelObservations(reason)
     local here = tostring(islandIndex())
     if I.bannerFor ~= here then
         I.names = {}
+        -- 2.14.0: and the objectives. rememberBanner clears them when the
+        -- island changes, but only if it is the one that notices - and this
+        -- runs first, on map open, and sets bannerFor below. So region 3's
+        -- objectives on the last island were still here for region 3 of the
+        -- next one, waiting to be read as its own.
+        I.regionObjs, I.regionEnv = {}, {}
     end
     I.bannerFor = here
     I.banners = {}
@@ -4381,6 +4402,7 @@ function ITBIslandMap.rememberBanner(index, banner, state)
 		-- Region indices mean something else on the next island, so what
 		-- was learned about them goes with it. regionObjs rides along.
 		I.bannerFor, I.banners, I.regionObjs = here, {}, {}
+		I.regionEnv = {}
 	end
 	local was = I.banners[index]
 	I.banners[index] = banner
@@ -5607,6 +5629,8 @@ function ITBIslandMap.install()
 				-- rather than skipping past it.
 
 				I.focus = 0
+				I.visit = (I.visit or 0) + 1
+				I.liveRead = nil
 				I.briefing = false
                 clearPanelObservations("map opened")
                 I.panelDataSignature = nil
@@ -5786,6 +5810,10 @@ function ITBIslandMap.install()
 			a feature: nothing else changes, and it is off by default.
 		--]]
 		if ITBMapProbe and ITBMapProbe.observing then return false end
+
+		-- 2.14.0: Ctrl with the arrows reads the review buffers. Ahead of
+		-- the briefing, because it only reads and works over one too.
+		if ITBIslandMap.bufferKey(keycode) then return true end
 
 		-- A briefing this mod opened is still up: the preview panel covers
 		-- part of the map, so a click aimed at a region could hit the panel
@@ -6878,6 +6906,268 @@ function ITBIslandMap.readOffer(rewardsOnly)
 				end)
 			end)
 		end)
+	end)
+end
+
+-- ------------------------------------------------------- review buffers
+
+--[[
+	2.14.0: THE ISLAND MAP'S REVIEW BUFFERS. See buffers.lua for the keys.
+
+	    Region               the focused region, one fact to a line
+	    Available missions   every open region with what it pays, so they
+	                         can be compared without walking the map
+	    CEO briefings        the CEO's lines, one mission to a line
+	    Resources            reputation, cores, power, grid defence
+
+	Everything comes from the game's own Lua, or from what this module has
+	already read while he arrowed. Nothing here points at the map or reads
+	the screen, so a capture that comes back black cannot touch it.
+
+	amountFor is deliberately NOT used for the resources: it re-reads the
+	save through RestoreGameVariables, and a key that promises only to
+	read has no business doing that.
+--]]
+
+-- The mission a region is running. The same two routes missionRewards
+-- takes: the panel's own objective id first, then the region's slot, and
+-- the slot only while the table is about this island.
+local function bufferMission(index, ids)
+	local m, id = missionByIds(ids)
+	if m ~= nil then return m, id end
+	if ITBIslandMap.regionsStale() then return nil, nil end
+	local rd, g = rawget(_G, "RegionData"), rawget(_G, "GAME")
+	local here = type(g) == "table" and tonumber(g.Island) or nil
+	local says = type(rd) == "table" and tonumber(rd.island) or nil
+	if here == nil or says ~= here - 1 then return nil, nil end
+	return liveMission(index)
+end
+
+-- One Objective, or a list of them, as a list. One on its own is userdata.
+local function objectiveArray(o)
+	if o == nil then return {} end
+	if type(o) ~= "table" or o.potential ~= nil then return { o } end
+	return o
+end
+
+local function plainText(id, p1, p2)
+	if type(id) ~= "string" or id == "" then return nil end
+	local raw = ITBScreenText and ITBScreenText.raw
+	if raw == nil then return nil end
+	-- "Protect the $1" is given the building's own text id, or its name.
+	if type(p1) == "string" and p1:find("^%u%l+_") then
+		local name = raw(p1)
+		if type(name) == "string" and name ~= "" then p1 = name end
+	end
+	local t = raw(id, p1, p2)
+	if type(t) ~= "string" or t == "" or t == id or t:find("%$%d") then
+		return nil
+	end
+	return (t:gsub("[\r\n]+", " "))
+end
+
+--[[
+	The objectives of one region, each with what IT pays.
+
+	The game's Objective carries all of it - his own log has one reading
+	{ text=Bonus_Simple_Kill_Five param1=5 potential=1 category=0 } - so
+	this needs no panel. Where the panel has been read, its wording is
+	used, because that is what is on the screen; and if the panel and the
+	mission have not one objective in common, the mission is the wrong one
+	and the panel is believed alone, with no reward claimed.
+--]]
+local function bufferObjectives(index)
+	local rows = I.bannerFor == tostring(islandIndex())
+		and I.regionObjs and I.regionObjs[index] or {}
+	local ids, byId = {}, {}
+	for _, r in ipairs(rows) do
+		ids[#ids + 1] = r.id
+		byId[r.id] = r.text
+	end
+
+	local out, used, matched = {}, {}, 0
+	local m, id = bufferMission(index, ids)
+	if m ~= nil then
+		local all = objectiveArray(askGame(function()
+			return m:GetObjectiveList(false) end))
+		-- The game appends the bonuses to the mission's own objectives.
+		local prime = askGame(function() return m:GetObjectiveList(true) end)
+		local primes = (prime ~= nil) and #objectiveArray(prime) or nil
+		local kinds = rewardWords()
+		for i, o in ipairs(all) do
+			pcall(function()
+				local tid = tostring(o.text or "")
+				if byId[tid] ~= nil then matched = matched + 1 end
+				local words = byId[tid] or plainText(tid, o.param1, o.param2)
+				if words == nil then return end
+				used[tid] = true
+				local bonus
+				if primes ~= nil then bonus = i > primes
+				else bonus = tid:find("^Bonus_") ~= nil end
+				local pays = nil
+				local n, kind = tonumber(o.potential), kinds[tonumber(o.category)]
+				if n ~= nil and n > 0 and kind ~= nil then
+					pays = string.format("%d %s", n, kind)
+				end
+				out[#out + 1] = { text = words, bonus = bonus, pays = pays }
+			end)
+		end
+	end
+	if #rows > 0 and matched == 0 then out, used, m, id = {}, {}, nil, nil end
+	for _, r in ipairs(rows) do
+		if not used[r.id] then
+			out[#out + 1] = { text = r.text,
+				bonus = not tostring(r.id):find("^Mis%l+_") }
+		end
+	end
+	return out, m, id, ids
+end
+
+-- Kept per mission: rewardWordsFor writes to the log each time it is asked.
+local function bufferTotal(index, id, ids)
+	if id == nil then return nil end
+	local key = tostring(islandIndex()) .. ":" .. tostring(index) .. ":"
+		.. id .. ":" .. #ids
+	I.bufferPays = I.bufferPays or {}
+	if I.bufferPays[key] == nil then
+		local ok, words, _, note = pcall(ITBIslandMap.rewardWordsFor, index, ids)
+		words = ok and words or nil
+		if words ~= nil and note ~= nil then words = words .. ", and " .. note end
+		I.bufferPays[key] = words or false
+	end
+	return I.bufferPays[key] or nil
+end
+
+local function regionLines(it)
+	local out = { it.name }
+	if ITBIslandMap.hasMission(it) then
+		local banner = I.bannerFor == tostring(islandIndex())
+			and I.banners and I.banners[it.index] or nil
+		local threat = banner and plainText(banner) or nil
+		if threat ~= nil and not it.name:find(threat, 1, true) then
+			out[#out + 1] = threat
+		end
+
+		local objs, m, id, ids = bufferObjectives(it.index)
+
+		local env = I.regionEnv and I.regionEnv[it.index] or nil
+		local def = id and rawget(_G, id) or nil
+		local envId = m and (m.Environment
+			or (type(def) == "table" and def.Environment)) or nil
+		if env ~= nil and envId ~= "Env_Null" then
+			out[#out + 1] = "Warning, " .. env
+		end
+
+		for _, o in ipairs(objs) do
+			out[#out + 1] = (o.bonus and "Bonus objective, " or "Objective, ")
+				.. o.text .. (o.pays and (", pays " .. o.pays) or "")
+		end
+		if #objs == 0 then
+			out[#out + 1] = "The objectives are not known yet."
+		end
+		local total = bufferTotal(it.index, id, ids)
+		if total ~= nil and #objs ~= 1 then
+			out[#out + 1] = "In total, " .. total
+		end
+	end
+	local borders = ITBIslandMap.borderLine(it)
+	if borders ~= nil then out[#out + 1] = borders end
+	return out
+end
+
+local function missionLines()
+	local out = {}
+	local final = ITBIslandMap.finalMissionUp()
+	for _, it in ipairs(items()) do
+		-- The final mission closes the rest of the island: see 2.11.83.
+		if it.kind == "region" and it.index ~= nil
+			and ((final ~= nil and it.index == final)
+				or (final == nil and ITBIslandMap.hasMission(it))) then
+			local objs, _, id, ids = bufferObjectives(it.index)
+			local bits = { regionTitle(it.index) }
+			if final ~= nil then bits[#bits + 1] = "the final mission" end
+			local total = bufferTotal(it.index, id, ids)
+			if total ~= nil then bits[#bits + 1] = "pays " .. total end
+			local words = {}
+			for _, o in ipairs(objs) do words[#words + 1] = o.text end
+			out[#out + 1] = table.concat(bits, ", ")
+				.. (#words > 0 and (". " .. table.concat(words, ". ")) or "")
+		end
+	end
+	return out
+end
+
+local function briefingLinesForBuffer()
+	local out = {}
+	for _, b in ipairs(briefings()) do
+		local index = nil
+		if b.mission == "BossGeneric" then index = ITBIslandMap.towerIndex()
+		else index = missionRegionForBriefing(b.mission) end
+		out[#out + 1] = (index ~= nil and regionTitle(index)
+			or (b.mission .. " mission")) .. ". " .. b.line
+	end
+	return out
+end
+
+--[[
+	Reputation and cores are pictures on the bar, so the live figure is the
+	one the arrows last read there. Failing that the saved one, called what
+	it is; and nothing at all while the save has no squad in it, when both
+	read 0 whatever he has.
+--]]
+local function resourceLines()
+	local out = {}
+	local sd = squad()
+	local saved = sd ~= nil and ITBStats ~= nil and ITBStats.saveHasSquad ~= nil
+		and ITBStats.saveHasSquad() == true
+	for _, r in ipairs({ { "Reputation", "money", "reputation" },
+	                     { "Cores", "cores", "reactor core" } }) do
+		local live = I.liveRead and I.liveRead[r[1]] or nil
+		local n = live or (saved and tonumber(sd[r[2]])) or nil
+		if n == nil then
+			out[#out + 1] = r[1] .. " not known. The arrows can read it on "
+				.. "the status bar."
+		else
+			local word = r[3]
+			if word == "reactor core" and n ~= 1 then word = word .. "s" end
+			out[#out + 1] = string.format("%d %s, %s", n, word,
+				live and "as last read from the top bar"
+					or "from the saved squad, which can be behind")
+		end
+	end
+	local ok, v = pcall(function() return Game:GetPower():GetValue() end)
+	if ok and type(v) == "number" then out[#out + 1] = v .. " power" end
+	local grid = ITBScreenText and ITBScreenText.lastGrid or nil
+	if type(grid) == "table" and type(grid.total) == "number" then
+		out[#out + 1] = string.format("%d per cent grid defence, as last read",
+			grid.total)
+	end
+	return out
+end
+
+local mapBuffers = nil
+
+function ITBIslandMap.bufferKey(keycode)
+	if ITBBuffers == nil then return false end
+	if mapBuffers == nil then
+		mapBuffers = ITBBuffers.new("island map")
+		mapBuffers:add({ key = "region", label = "Region", bound = true,
+			live = true, build = regionLines,
+			enabled = function(it)
+				return it ~= nil and it.kind == "region" and it.index ~= nil
+			end })
+		mapBuffers:add({ key = "missions", label = "Available missions",
+			build = missionLines,
+			empty = "Available missions. None is known on this island yet." })
+		mapBuffers:add({ key = "ceo", label = "CEO briefings",
+			build = briefingLinesForBuffer,
+			empty = "CEO briefings. None for the missions now open." })
+		mapBuffers:add({ key = "resources", label = "Resources",
+			build = resourceLines })
+	end
+	return ITBBuffers.key(mapBuffers, keycode, function()
+		local it = items()[I.focus]
+		return I.visit, (it ~= nil and it.kind == "region") and "region" or nil, it
 	end)
 end
 

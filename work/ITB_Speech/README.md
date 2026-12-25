@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.13.52. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.14.0. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.13.52 will load and then stay completely silent.
+   ITB_Speech-2.14.0 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -456,6 +456,22 @@ the options, the profile list and the rest all work the same way.
 
 Each item is read as you reach it, along with whatever the game draws for
 it, such as a squad's description and price or a pilot's ability.
+
+### Review buffers, on the island map
+
+Holding Ctrl turns the arrows from moving into reading. A buffer is a short
+list about the region you are on, or about the island as a whole, and it is
+read one line at a time. The idea comes from Say the Spire.
+
+| Key | What it does |
+| --- | --- |
+| Ctrl + Down, Ctrl + Up | Next and previous line of this buffer |
+| Ctrl + Right, Ctrl + Left | Next and previous buffer |
+
+There are four: Region (threat, each objective with what it pays, the
+total, the borders), Available missions, CEO briefings, and Resources.
+Moving to another region goes back to its Region buffer. At either end the
+line is said again. Nothing here moves the pointer or reads the screen.
 
 ### Anywhere
 
