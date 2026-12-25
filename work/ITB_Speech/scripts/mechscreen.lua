@@ -4852,8 +4852,10 @@ local function captureScreen()
 		local title = skill and text("Pilot_" .. tostring(skill) .. "_Title")
 		local won, names = {}, {}
 		for t, ord in pairs(onScreen) do
+			-- 2.15.1: "??" is how the game draws a skill not won yet.
 			if ord > pilotAt and ord < xpAt and t ~= title
-				and not t:lower():find("powered") then
+				and not t:lower():find("powered")
+				and not t:find("^[%?%s]*$") then
 				won[#won + 1] = { t = t, ord = ord }
 			end
 		end

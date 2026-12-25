@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.15.0. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.16.0. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.15.0 will load and then stay completely silent.
+   ITB_Speech-2.16.0 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -252,6 +252,29 @@ The game binds nothing to Ctrl, so the second layer lives there.
 | Ctrl + U | Your squad: reputation, cores, grid |
 | Ctrl + A | The attack order, which vek strikes first |
 | Ctrl + L | The distance from the cursor to the selected mech |
+
+### Review buffers, during a fight
+
+The same idea as on the island map: short lists, read one line at a time.
+The keys for changing buffer are different here, because Ctrl with the
+arrows already jumps the cursor.
+
+| Key | What it does |
+| --- | --- |
+| Page Down, Page Up | Next and previous line of this buffer |
+| End, Home | Next and previous buffer |
+| Ctrl + Page Down, Ctrl + Page Up | Lines again, for while you are aiming, moving or landing |
+
+There are six: Tile (the one under the cursor), Threats, Enemies, Your
+units, Selected unit (with its weapons) and Mission. Moving the cursor goes
+back to Tile; the others keep their place.
+
+Enemies are in the order they attack, with the number Ctrl + A gives. Your
+units say whether they have moved and whether their turn is over. When the
+board changes, the list you are in is worked out again on the next press.
+
+While a weapon is armed, a move is being chosen or mechs are being landed,
+Page Down and Page Up step through the legal tiles, as they always have.
 
 ### Moving and shooting
 

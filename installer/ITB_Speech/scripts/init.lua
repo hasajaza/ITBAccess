@@ -1,4 +1,4 @@
--- ITB Speech 2.15.0
+-- ITB Speech 2.16.0
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.15.0",
+	version = "2.16.0",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1849,7 +1849,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.15.0: initialization successful")
+	LOG("ITB Speech 2.16.0: initialization successful")
 end
 
 --[[
@@ -2153,6 +2153,16 @@ function speechMod:load(options, version)
 		LOG("ITB Speech: buffers module loaded")
 	else
 		LOGF("ITB Speech: buffers module FAILED to load: %s", tostring(errBu))
+	end
+
+	-- 2.16.0: and the fight's own set of them.
+	local okBb, errBb = pcall(function()
+		require(self.scriptPath .. "boardbuffers")
+	end)
+	if okBb then
+		LOG("ITB Speech: boardbuffers module loaded")
+	else
+		LOGF("ITB Speech: boardbuffers module FAILED to load: %s", tostring(errBb))
 	end
 
 	local okIm, errIm = pcall(function()
@@ -2814,6 +2824,16 @@ function speechMod:load(options, version)
 		end
 
 		--[[
+			2.16.0: the review buffers of the fight. Ahead of deployment and
+			of targeting because End and Home are theirs at any time; the
+			page keys they leave alone while either of those is going on.
+		--]]
+		if ITBBoardBuffers ~= nil and ITBBoardBuffers.wants(keycode)
+			and not overlayShowing() and ITBBoardBuffers.key(keycode) then
+			return true
+		end
+
+		--[[
 			Deployment owns the page keys and Enter while it is running.
 
 			2.10.1: "while it is running" is the GAME's answer, not the
@@ -3366,7 +3386,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.15.0)")
+	LOG("ITB Speech: loading successful (2.16.0)")
 end
 
 return speechMod

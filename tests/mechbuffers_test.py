@@ -224,6 +224,15 @@ check("an ability that needs power says whether it has it",
       "Needs 1 point of power, not powered" in b
       and "Deploy anywhere on the map, damaging adjacent enemies" in b, b)
 check("(Unpowered) is not a promotion", "Nothing won by promotion yet" in b, b)
+L = world(GANA.replace('"Preemptive Strike", "(Unpowered)"',
+                       '"??", "Preemptive Strike"'), "TankMech")
+b = whole(L, "Pilot")
+check("nor is ??, which is a skill not won yet (his 26 December log)",
+      "Nothing won by promotion yet" in b, b)
+L = world(GANA.replace('"Preemptive Strike", "(Unpowered)"',
+                       '"+3 Grid DEF", "??", "Preemptive Strike"'), "TankMech")
+check("one won and one to come", "Won by promotion, +3 Grid DEF" in whole(L, "Pilot"))
+L = world(GANA, "TankMech")
 b = whole(L, "Move upgrade")
 check("the move upgrade, with no total made up",
       "Move, base 3, upgrade installed" in b and "Health 3, no upgrade installed" in b, b)
