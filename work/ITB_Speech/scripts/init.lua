@@ -1,4 +1,4 @@
--- ITB Speech 2.13.52
+-- ITB Speech 2.14.0
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.13.52",
+	version = "2.14.0",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -1732,7 +1732,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.13.52: initialization successful")
+	LOG("ITB Speech 2.14.0: initialization successful")
 end
 
 --[[
@@ -2025,6 +2025,17 @@ function speechMod:load(options, version)
 		LOG("ITB Speech: ceo module loaded")
 	else
 		LOGF("ITB Speech: ceo module FAILED to load: %s", tostring(errCeo))
+	end
+
+	-- 2.14.0: before the screens that use it. A screen without it keeps
+	-- working; Ctrl with an arrow then does what the arrow alone does.
+	local okBu, errBu = pcall(function()
+		require(self.scriptPath .. "buffers")
+	end)
+	if okBu then
+		LOG("ITB Speech: buffers module loaded")
+	else
+		LOGF("ITB Speech: buffers module FAILED to load: %s", tostring(errBu))
 	end
 
 	local okIm, errIm = pcall(function()
@@ -3227,7 +3238,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.13.52)")
+	LOG("ITB Speech: loading successful (2.14.0)")
 end
 
 return speechMod

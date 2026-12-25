@@ -1,0 +1,193 @@
+-- ITB Access - review buffers (2.14.0)
+--
+--     "look at say the spire for slay the spire 1 and 2 on github: they
+--      have a very good way to represent buffer item by pressing on ctrl
+--      and up and down arrow to read the diffrent buffer items"
+--
+-- The design is Bradley Renshaw's, from Say the Spire: a buffer is a named
+-- list of short lines about whatever has the focus. The plain arrows move
+-- the focus, as they always have. Ctrl and the arrows READ:
+--
+--     Ctrl + Down / Up       next / previous line of this buffer
+--     Ctrl + Right / Left    next / previous buffer
+--
+-- The code is this mod's own; what is kept is how it behaves:
+--   - the lines are built when they are asked for, never every frame;
+--   - moving the focus goes back to the focused thing's own buffer;
+--   - buffers wrap round, lines do not: at either end the line is
+--     said again, which is how you hear that it is the end;
+--   - a buffer with nothing to offer right now is skipped.
+--
+-- READING IS ALL IT DOES. No click, no hover, no screen capture. Left Ctrl
+-- is the game's INFO_OVERLAY key, so while these keys are down the picture
+-- may not be the usual one, and anything read off it could be wrong.
+--
+-- One screen at a time: a screen makes a set, adds its buffers, and hands
+-- its key presses to ITBBuffers.key. The island map is the first.
+
+ITBBuffers = {}
+
+local Set = {}
+Set.__index = Set
+
+function ITBBuffers.new(owner)
+	return setmetatable({ owner = owner, list = {}, at = nil, visit = nil }, Set)
+end
+
+--[[
+	def.key      its name in code
+	def.label    its name out loud
+	def.build    function(ctx) returning a list of lines
+	def.enabled  function(ctx), optional; missing means always
+	def.bound    true when it describes the focused thing, so its place is
+	             forgotten when the focus moves
+	def.live     true to rebuild on every press rather than on arrival
+	def.empty    what to say when it has no lines
+--]]
+function Set:add(def)
+	def.pos, def.heard, def.items = 1, false, nil
+	self.list[#self.list + 1] = def
+	return def
+end
+
+local function isOn(b, ctx)
+	if b.enabled == nil then return true end
+	local ok, on = pcall(b.enabled, ctx)
+	return ok and on == true
+end
+
+--[[
+	The place is kept by the LINE, not by its number. A region's panel can
+	arrive between two presses and add a line above the one just read; the
+	number would then point at a line already heard.
+--]]
+local function rebuild(self, b, ctx)
+	local was = b.items and b.items[b.pos] or nil
+	local ok, got = pcall(b.build, ctx)
+	if not ok then
+		LOGF("ITB Buffers: %s, %s could not be built: %s", self.owner,
+			b.key, tostring(got))
+		got = nil
+	end
+	local items = {}
+	if type(got) == "table" then
+		for _, line in ipairs(got) do
+			if type(line) == "string" and line ~= "" then
+				items[#items + 1] = line
+			end
+		end
+	end
+	b.items = items
+	if was ~= nil and items[b.pos] ~= was then
+		for i, line in ipairs(items) do
+			if line == was then b.pos = i break end
+		end
+	end
+	if b.pos > #items then b.pos = #items end
+	if b.pos < 1 then b.pos = 1 end
+end
+
+--[[
+	The focus has moved. key names the focused thing's own buffer, or nil
+	when it has none. Its first line is what the screen has just said out
+	loud, so it counts as heard and Ctrl + Down carries on from there.
+--]]
+function Set:bind(visit, key, ctx)
+	if self.visit == visit then return end
+	self.visit, self.at = visit, nil
+	for i, b in ipairs(self.list) do
+		if b.bound then b.pos, b.heard, b.items = 1, false, nil end
+		if key ~= nil and b.key == key and isOn(b, ctx) then
+			self.at = i
+			b.heard = true
+		end
+	end
+end
+
+function Set:current(ctx)
+	local b = self.at and self.list[self.at] or nil
+	if b ~= nil and isOn(b, ctx) then return b end
+	for i, other in ipairs(self.list) do
+		if isOn(other, ctx) then
+			self.at = i
+			return other
+		end
+	end
+	return nil
+end
+
+local function speak(self, b, withLabel)
+	local line = b.items[b.pos]
+	if line == nil then
+		ITBSpeech.say(b.empty or (b.label .. " is empty."))
+		LOGF("ITB Buffers: %s, %s is empty", self.owner, b.key)
+		return
+	end
+	b.heard = true
+	ITBSpeech.say(withLabel and (b.label .. ". " .. line) or line)
+	LOGF("ITB Buffers: %s, %s %d of %d: %s", self.owner, b.key, b.pos,
+		#b.items, line)
+end
+
+function Set:moveItem(step, ctx)
+	local b = self:current(ctx)
+	if b == nil then ITBSpeech.say("Nothing to review here.") return end
+	if b.live or b.items == nil then rebuild(self, b, ctx) end
+
+	-- A buffer nobody has heard yet starts at its first line.
+	if not b.heard then speak(self, b, true) return end
+
+	local to = b.pos + step
+	if to >= 1 and to <= #b.items then b.pos = to end
+	speak(self, b, false)
+end
+
+function Set:moveBuffer(step, ctx)
+	local n = #self.list
+	if self:current(ctx) == nil then
+		ITBSpeech.say("Nothing to review here.")
+		return
+	end
+	for i = 1, n do
+		local idx = ((self.at - 1 + i * step) % n) + 1
+		if isOn(self.list[idx], ctx) then
+			self.at = idx
+			break
+		end
+	end
+	local b = self.list[self.at]
+	rebuild(self, b, ctx)
+	speak(self, b, true)
+end
+
+--[[
+	Returns true when the press was a buffer key. focus() is only called
+	for one that is: it returns the visit number, the key of the focused
+	thing's buffer or nil, and the context the builders are given.
+--]]
+function ITBBuffers.key(set, keycode, focus)
+	local K = SDLKeycodes
+	if keycode ~= K.ARROW_UP and keycode ~= K.ARROW_DOWN
+		and keycode ~= K.ARROW_LEFT and keycode ~= K.ARROW_RIGHT then
+		return false
+	end
+	local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
+	if not okCtrl or down ~= true then return false end
+
+	local ok, err = pcall(function()
+		local visit, key, ctx = focus()
+		set:bind(visit, key, ctx)
+		if keycode == K.ARROW_DOWN then set:moveItem(1, ctx)
+		elseif keycode == K.ARROW_UP then set:moveItem(-1, ctx)
+		elseif keycode == K.ARROW_RIGHT then set:moveBuffer(1, ctx)
+		else set:moveBuffer(-1, ctx) end
+	end)
+	if not ok then
+		LOGF("ITB Buffers: %s, the press failed: %s", set.owner, tostring(err))
+		ITBSpeech.say("That could not be read.")
+	end
+	-- Taken either way: a failed reading must not turn into a move.
+	return true
+end
+
+return ITBBuffers
