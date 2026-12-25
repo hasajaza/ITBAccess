@@ -24,7 +24,8 @@
 -- may not be the usual one, and anything read off it could be wrong.
 --
 -- One screen at a time: a screen makes a set, adds its buffers, and hands
--- its key presses to ITBBuffers.key. The island map is the first.
+-- its key presses to ITBBuffers.key. The island map was the first and the
+-- mech screen (2.15.0) the second.
 
 ITBBuffers = {}
 
@@ -93,15 +94,19 @@ end
 	The focus has moved. key names the focused thing's own buffer, or nil
 	when it has none. Its first line is what the screen has just said out
 	loud, so it counts as heard and Ctrl + Down carries on from there.
+
+	unheard (2.15.0) is for a screen whose stops do not say that line: on
+	the mech screen "Weapon 1, upgrade 2" belongs to the Weapon 1 buffer,
+	and the first press has to say which weapon that is.
 --]]
-function Set:bind(visit, key, ctx)
+function Set:bind(visit, key, ctx, unheard)
 	if self.visit == visit then return end
 	self.visit, self.at = visit, nil
 	for i, b in ipairs(self.list) do
 		if b.bound then b.pos, b.heard, b.items = 1, false, nil end
 		if key ~= nil and b.key == key and isOn(b, ctx) then
 			self.at = i
-			b.heard = true
+			b.heard = not unheard
 		end
 	end
 end
@@ -127,8 +132,8 @@ local function speak(self, b, withLabel)
 	end
 	b.heard = true
 	ITBSpeech.say(withLabel and (b.label .. ". " .. line) or line)
-	LOGF("ITB Buffers: %s, %s %d of %d: %s", self.owner, b.key, b.pos,
-		#b.items, line)
+	LOGF("ITB Buffers: %s, %s, %s %d of %d: %s", self.owner,
+		self.pressed or "?", b.key, b.pos, #b.items, line)
 end
 
 function Set:moveItem(step, ctx)
@@ -209,9 +214,9 @@ function ITBBuffers.key(set, keycode, focus)
 		return false
 	end
 
-	local step, change
-	if keycode == K.PAGEDOWN then step = 1
-	elseif keycode == K.PAGEUP then step = -1
+	local step, change, name
+	if keycode == K.PAGEDOWN then step, name = 1, "Page Down"
+	elseif keycode == K.PAGEUP then step, name = -1, "Page Up"
 	elseif keycode == K.ARROW_UP or keycode == K.ARROW_DOWN
 		or keycode == K.ARROW_LEFT or keycode == K.ARROW_RIGHT then
 		local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
@@ -219,10 +224,10 @@ function ITBBuffers.key(set, keycode, focus)
 			noteLostCtrl(set.owner, keycode)
 			return false
 		end
-		if keycode == K.ARROW_DOWN then step = 1
-		elseif keycode == K.ARROW_UP then step = -1
-		elseif keycode == K.ARROW_RIGHT then change = 1
-		else change = -1 end
+		if keycode == K.ARROW_DOWN then step, name = 1, "Ctrl Down"
+		elseif keycode == K.ARROW_UP then step, name = -1, "Ctrl Up"
+		elseif keycode == K.ARROW_RIGHT then change, name = 1, "Ctrl Right"
+		else change, name = -1, "Ctrl Left" end
 	else
 		return false
 	end
@@ -231,9 +236,10 @@ function ITBBuffers.key(set, keycode, focus)
 	local okCon, open = pcall(function() return sdlext.isConsoleOpen() end)
 	if okCon and open == true then return false end
 
+	set.pressed = name      -- for the log, which used to give only the line
 	local ok, err = pcall(function()
-		local visit, key, ctx = focus()
-		set:bind(visit, key, ctx)
+		local visit, key, ctx, unheard = focus()
+		set:bind(visit, key, ctx, unheard)
 		if step ~= nil then set:moveItem(step, ctx)
 		else set:moveBuffer(change, ctx) end
 	end)

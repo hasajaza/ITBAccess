@@ -115,9 +115,13 @@ def pips(answer):
         function ScreenSizeX() return 1280 end
         function ScreenSizeY() return 721 end
         function writeLine(a, b) written[#written + 1] = a .. "|" .. b end
+        -- 2.15.0: requests go out through here; gamepicture_test covers the
+        -- second route, this one has none to offer.
+        function sendCapture(a, b) writeLine(a, b) end
         os = { clock = function() return 500.0 end }
         ITBSpeech = {
             shotPoint = function(x, y) return x, y end,
+            useOwnPicture = function() return false end,
         }
         -- the companion's log, as the mod reads it back
         io = { open = function(path, mode)

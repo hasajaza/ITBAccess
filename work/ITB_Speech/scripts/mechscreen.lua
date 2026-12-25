@@ -2985,6 +2985,10 @@ local function focusItem(isRetry)
 					end
 				end
 			end)
+			if thisWid and it.wslot ~= nil then
+				M.slotWid = M.slotWid or {}
+				M.slotWid[it.wslot] = { id = thisWid, at = os.clock() }
+			end
 			if thisWid then
 				LOGF("ITB MechScreen: %s - Damage %s, Limited %s, SelfDamage %s "
 					.. "(the base weapon's figures; an upgrade is not seen here)",
@@ -3345,6 +3349,9 @@ local function focusItem(isRetry)
 
 			if #parts > 0 then
 				if ITBScreenText.markSpoken then pcall(ITBScreenText.markSpoken, said) end
+				M.heard = M.heard or {}
+				M.heard[it.name] = { text = table.concat(parts, ". "),
+					at = os.clock() }
 				ITBSpeech.say(table.concat(parts, ". "), false)
 			elseif known == nil and (it.name:find("^Storage") or it.powerFor ~= nil) then
 				--[[
@@ -3463,6 +3470,7 @@ function ITBMechScreen.move(step)
 	M.focus = M.focus + step
 	if M.focus > #list then M.focus = 1 end
 	if M.focus < 1 then M.focus = #list end
+	M.visits = (M.visits or 0) + 1     -- 2.15.0: a new visit, for the buffers
 	focusItem()
 end
 
@@ -3912,6 +3920,7 @@ function ITBMechScreen.activate()
 			ITBSpeech.click(math.floor(tx + 0.5), math.floor(ty + 0.5))
 		end
 		LOGF("ITB MechScreen: dragging %s to %s", held.name, it.name)
+		M.movedAt = os.clock()
 
 		--[[
 			1.93.0: remember a pilot swap, because the record will not.
@@ -4823,6 +4832,36 @@ local function captureScreen()
 	--]]
 	M.pilotXpSeq = M.pilotMoveSeq or 0
 
+	--[[
+		2.15.0: the skills a pilot has won by promotion, as drawn.
+
+		    PILOT | +1 Mech Reactor | +1 Mech Move | Experienced |
+		    50 / 50 xp
+
+		They sit between the word PILOT and the experience, with the
+		pilot's own ability after them. The save has them as numbers only,
+		so the words come from here. More than two is not a pilot's skills
+		but two frames' orders mixed up, and is not kept.
+	--]]
+	M.pilotWon = nil
+	local pilotAt = onScreen["PILOT"]
+	local xpAt = M.pilotXp and onScreen[M.pilotXp] or nil
+	if pilotAt ~= nil and xpAt ~= nil and pilotAt < xpAt then
+		local def = pilotDef(currentPawn())
+		local skill = type(def) == "table" and def.Skill or nil
+		local title = skill and text("Pilot_" .. tostring(skill) .. "_Title")
+		local won, names = {}, {}
+		for t, ord in pairs(onScreen) do
+			if ord > pilotAt and ord < xpAt and t ~= title
+				and not t:lower():find("powered") then
+				won[#won + 1] = { t = t, ord = ord }
+			end
+		end
+		table.sort(won, function(a, b) return a.ord < b.ord end)
+		for _, e in ipairs(won) do names[#names + 1] = e.t end
+		if #names <= 2 then M.pilotWon = names end
+	end
+
 	local pawn = currentPawn()
 	local equipped = {}
 	if type(pawn) == "table" then
@@ -5053,6 +5092,12 @@ function ITBMechScreen.forgetMech(why)
 	M.pilotName = nil
 	M.pilotSkill = nil
 	M.pilotXp = nil
+	M.pilotWon = nil
+	-- 2.15.0: what the stops have said and which weapon was seen where, for
+	-- the review buffers.
+	M.heard = nil
+	M.slotWid = nil
+	M.movedAt = nil
 	-- 2.9.0: the screen reading is retried until it lands.
 	M.captureDone = nil
 	M.openedAt = os.clock()
@@ -5508,6 +5553,10 @@ function ITBMechScreen.install()
 	sdlext.addPreKeyDownHook(function(keycode)
 		if not M.active then return false end
 
+		-- 2.15.0: the review buffers. They only read; the plain arrows and
+		-- every other key below are as they were.
+		if ITBMechScreen.bufferKey(keycode) then return true end
+
 		if keycode == SDLKeycodes.ARROW_UP or keycode == SDLKeycodes.ARROW_LEFT then
 			pcall(ITBMechScreen.move, -1)   return true
 		elseif keycode == SDLKeycodes.ARROW_DOWN or keycode == SDLKeycodes.ARROW_RIGHT then
@@ -5682,6 +5731,299 @@ function ITBMechScreen.install()
 	end)
 
 	LOG("ITB MechScreen: installed")
+end
+
+--[[
+	THE REVIEW BUFFERS OF THIS SCREEN (2.15.0).
+
+	Mech, Pilot, Reactor, Weapon 1, Weapon 2, Storage. Page Down and Up
+	read a buffer line by line, Ctrl with Right and Left changes buffer,
+	and the buffer you start in is the one the focused stop belongs to.
+
+	No hover, no click, no picture: everything here is something the game
+	has already put in a table or drawn as words. That needs one care. The
+	saved record is right as the screen opens and does NOT move while it is
+	open (1.64.0, 2.10.60), so after a press or a move
+
+	    - what a stop has said since then is used if there is any,
+	    - then the power pips, if they were read since then,
+	    - and otherwise the line says that it is not known. It never gives
+	      the old answer as the present one.
+--]]
+local function changedAt()
+	return math.max(M.pressedAt or -1, M.movedAt or -1)
+end
+
+local function heardSince(name)
+	local h = M.heard and M.heard[name] or nil
+	if h ~= nil and h.at >= changedAt() then return h.text end
+	return nil
+end
+
+local function statLine(pawn, which)
+	local spec = STAT_POINTS[which]
+	local h = heardSince(spec.word)
+	if h ~= nil and h:find("^" .. spec.word) then return h end
+	if changedAt() >= 0 then
+		return spec.word .. ". Something has changed since this screen "
+			.. "opened. Stand on " .. spec.word .. " to hear it"
+	end
+
+	local def = rawget(_G, tostring(pawn.type))
+	local base = type(def) == "table"
+		and tonumber(def[which == "health" and "Health" or "MoveSpeed"]) or nil
+	local got = powerState(which == "health" and "healthPower" or "movePower")
+	-- The record has a total for health and none for move, so move is given
+	-- as its parts and no sum is made up for it.
+	local all = (which == "health") and tonumber(pawn.max_health) or nil
+	local bits = { spec.word .. (all ~= nil and (" " .. all) or "") }
+	if base ~= nil and base ~= all then bits[#bits + 1] = "base " .. base end
+	if got ~= nil and got.total > 0 then
+		bits[#bits + 1] = (got.filled > 0) and "upgrade installed"
+			or "no upgrade installed"
+	end
+	if #bits == 1 and all == nil then return nil end
+	return table.concat(bits, ", ")
+end
+
+-- The weapon in a slot: its id, false for an empty slot, nil when unknown.
+local function weaponIn(pawn, slotNo)
+	local w = M.slotWid and M.slotWid[slotNo] or nil
+	if w ~= nil and w.at >= (M.movedAt or -1) then return w.id end
+	if M.movedAt ~= nil then return nil end
+	local id = pawn[slotNo == 2 and "secondary" or "primary"]
+	if type(id) == "string" and id ~= "" then return id end
+	return false
+end
+
+local function weaponTitle(pawn, slotNo)
+	local id = weaponIn(pawn, slotNo)
+	if id == nil then
+		return string.format("not known, something was moved. Stand on "
+			.. "Weapon %d to hear it", slotNo)
+	end
+	if id == false then return "empty" end
+	return text(id .. "_Name") or id
+end
+
+local function reactorLines(pawn)
+	local out = {}
+	if changedAt() < 0 then
+		local free, used, all, fromPilot = ITBMechScreen.reactorFromRecord(pawn)
+		if all ~= nil then
+			out[#out + 1] = string.format("%d point%s of power, %d in use, "
+				.. "%d free", all, (all == 1) and "" or "s", used, free)
+			if (fromPilot or 0) > 0 then
+				out[#out + 1] = string.format("%d of them from the pilot",
+					fromPilot)
+			end
+			local where = (used > 0) and ITBMechScreen.powerSpentWhere(pawn) or nil
+			if where ~= nil then out[#out + 1] = where end
+		elseif type(pawn.reactor) == "table" then
+			out[#out + 1] = "No power in this reactor yet"
+		end
+	elseif M.pips ~= nil and (M.pipsAt or 0) >= changedAt() then
+		-- Only what is free. The rows cover the weapons and not health and
+		-- move, so a sum of what is in use could come out too small.
+		out[#out + 1] = string.format("%d free, as the screen shows it",
+			(M.pips[REACTOR_LINE] and M.pips[REACTOR_LINE].power) or 0)
+	else
+		out[#out + 1] = "The power has changed since this screen opened. "
+			.. "Stand on Reactor to hear it"
+	end
+
+	local sd = squad()
+	if type(M.coresNow) == "number" then
+		out[#out + 1] = string.format("%d core%s not installed, as last read "
+			.. "from the top bar", M.coresNow, (M.coresNow == 1) and "" or "s")
+	elseif changedAt() < 0 and sd ~= nil and tonumber(sd.cores) ~= nil
+		and ITBStats ~= nil and ITBStats.saveHasSquad ~= nil
+		and ITBStats.saveHasSquad() == true then
+		local n = tonumber(sd.cores)
+		out[#out + 1] = string.format("%d core%s not installed, from the "
+			.. "saved squad", n, (n == 1) and "" or "s")
+	end
+	return out
+end
+
+local function mechLines(pawn)
+	local out = {}
+	local def = rawget(_G, tostring(pawn.type))
+	local class = type(def) == "table" and def.Class or nil
+	local name = text(pawn.type) or tostring(pawn.type)
+	out[#out + 1] = (type(class) == "string" and class ~= "")
+		and (name .. ", " .. class) or name
+	out[#out + 1] = statLine(pawn, "health")
+	out[#out + 1] = statLine(pawn, "move")
+	local flier = nil
+	if M.pilotPut ~= false then
+		local _, _, n = pilotDef(pawn)
+		flier = n
+	end
+	out[#out + 1] = "Pilot, " .. (flier or "none")
+	local r = reactorLines(pawn)[1]
+	if r ~= nil then out[#out + 1] = "Reactor, " .. r end
+	out[#out + 1] = "Weapon 1, " .. weaponTitle(pawn, 1)
+	out[#out + 1] = "Weapon 2, " .. weaponTitle(pawn, 2)
+	return out
+end
+
+local function pilotLines(pawn)
+	local def, _, name = nil, nil, nil
+	if M.pilotPut ~= false then def, _, name = pilotDef(pawn) end
+	if def == nil and name == nil then
+		return { "No pilot. The mech flies itself" }
+	end
+	local out = { name or "The game has no name for this pilot" }
+
+	local skill = type(def) == "table" and type(def.Skill) == "string"
+		and def.Skill ~= "" and def.Skill or nil
+	if skill ~= nil then
+		out[#out + 1] = "Ability, " .. (text("Pilot_" .. skill .. "_Title") or skill)
+		local what = text("Pilot_" .. skill .. "_Text")
+		if what then
+			out[#out + 1] = (what:gsub("[\r\n]+", " "):gsub("%s*%.%s*$", ""))
+		end
+		local cost = tonumber(def.PowerCost) or 0
+		if cost > 0 then
+			local state = nil
+			if changedAt() < 0 then
+				state = ITBMechScreen.pilotPowerFromRecord(pawn)
+			end
+			local word = "stand on Pilot power to hear whether it is powered"
+			if state == true then word = "powered"
+			elseif state == false then word = "not powered" end
+			out[#out + 1] = string.format("Needs %d point%s of power, %s", cost,
+				(cost == 1) and "" or "s", word)
+		end
+	elseif type(def) == "table" then
+		out[#out + 1] = "No special ability"
+	end
+
+	-- Read before a swap, these belong to the pilot who left (2.11.59).
+	if (M.pilotXpSeq or 0) == (M.pilotMoveSeq or 0) then
+		if type(M.pilotWon) == "table" then
+			out[#out + 1] = (#M.pilotWon == 0) and "Nothing won by promotion yet"
+				or ("Won by promotion, " .. table.concat(M.pilotWon, " and "))
+		end
+		if type(M.pilotXp) == "string" then
+			out[#out + 1] = (M.pilotXp:gsub(" xp$", " experience"))
+		elseif M.pilotPut == nil and type(pawn.pilot) == "table"
+			and pawn.pilot.exp ~= nil then
+			out[#out + 1] = tostring(pawn.pilot.exp) .. " experience"
+		end
+	end
+	return out
+end
+
+local function weaponBuffer(slotNo)
+	return function(pawn)
+		local id = weaponIn(pawn, slotNo)
+		local out, ups = nil, nil
+		if type(id) == "string" and ITBWeapons ~= nil
+			and ITBWeapons.weaponLines ~= nil then
+			out, ups = ITBWeapons.weaponLines(id)
+		end
+		if out == nil then return { weaponTitle(pawn, slotNo) } end
+
+		local cost = ITBWeapons.powerCostOf and ITBWeapons.powerCostOf(id) or nil
+		if cost == 0 then
+			out[#out + 1] = "Needs no power"
+		elseif cost ~= nil then
+			local word = "stand on Weapon " .. slotNo
+				.. " to hear whether it is powered"
+			local row = (M.pips ~= nil and (M.pipsAt or 0) >= changedAt())
+				and M.pips[WEAPON_PIP_LINE[slotNo]] or nil
+			local rec = (changedAt() < 0)
+				and powerState(slotNo == 2 and "secondary_power" or "primary_power")
+				or nil
+			if type(row) == "table" and (row.spent or 0) + (row.power or 0) > 0 then
+				word = "powered"
+			elseif rec ~= nil and rec.total > 0 then
+				word = (rec.filled > 0) and "powered" or "not powered"
+			end
+			out[#out + 1] = string.format("Needs %d point%s of power, %s", cost,
+				(cost == 1) and "" or "s", word)
+		end
+
+		for n, line in ipairs(ups or {}) do
+			-- The record's upgrades belong to the weapon it names, so after
+			-- a move they say nothing about this one.
+			local fitted = nil
+			if M.movedAt == nil then
+				fitted = ITBMechScreen.upgradeFitted(pawn, slotNo, n)
+			end
+			local word = "not known whether it is installed"
+			if fitted == true then word = "installed"
+			elseif fitted == false then word = "not installed" end
+			out[#out + 1] = string.format("Upgrade %d, %s. %s", n, word, line)
+		end
+		if #(ups or {}) == 0 then out[#out + 1] = "No upgrades" end
+		return out
+	end
+end
+
+local function storageLines()
+	local out = {}
+	if type(M.storageList) == "table" then
+		for i, what in ipairs(M.storageList) do
+			out[#out + 1] = string.format("%d, %s", i, what)
+		end
+		if #out == 0 then out[1] = "Nothing in storage" end
+		return out
+	end
+	for i = 1, 3 do
+		local h = heardSince("Storage " .. i)
+		if h ~= nil then out[#out + 1] = string.format("%d, %s", i, h) end
+	end
+	if #out == 0 then
+		out[1] = "Not known. Stand on a storage slot to hear it"
+	end
+	return out
+end
+
+local BUFFER_OF = { pilot = "pilot", reactor = "reactor", install = "reactor",
+	health = "mech", healthUp = "mech", move = "mech", moveUp = "mech",
+	weapon1 = "weapon1", weapon2 = "weapon2" }
+
+local function bufferFor(it)
+	if it == nil then return "mech" end
+	if it.pilotPower or it.skillSlot ~= nil then return "pilot" end
+	if it.wparent ~= nil then return "weapon" .. it.wparent end
+	if it.powerFor ~= nil then
+		return (it.powerFor == "Weapon 2") and "weapon2" or "weapon1"
+	end
+	if it.store ~= nil or it.pager ~= nil then return "storage" end
+	if it.key == "upgrade_undo" then return "reactor" end
+	return BUFFER_OF[it.kind] or "mech"
+end
+
+local mechBuffers = nil
+
+function ITBMechScreen.bufferKey(keycode)
+	if ITBBuffers == nil then return false end
+	if mechBuffers == nil then
+		mechBuffers = ITBBuffers.new("mech screen")
+		for _, b in ipairs({ { "mech", "Mech", mechLines },
+			{ "pilot", "Pilot", pilotLines },
+			{ "reactor", "Reactor", reactorLines },
+			{ "weapon1", "Weapon 1", weaponBuffer(1) },
+			{ "weapon2", "Weapon 2", weaponBuffer(2) },
+			{ "storage", "Storage", storageLines } }) do
+			mechBuffers:add({ key = b[1], label = b[2], bound = true,
+				live = true, empty = b[2] .. ". The game has not said which "
+					.. "mech this is yet.",
+				build = function(pawn)
+					if pawn == nil and b[1] ~= "storage" then return {} end
+					return b[3](pawn)
+				end })
+		end
+	end
+	return ITBBuffers.key(mechBuffers, keycode, function()
+		local visit = string.format("%d %s %s", M.visits or 0,
+			tostring(M.mechType), tostring(M.openedAt))
+		return visit, bufferFor(items()[M.focus]), currentPawn(), true
+	end)
 end
 
 --[[

@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.14.1. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.15.0. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.14.1 will load and then stay completely silent.
+   ITB_Speech-2.15.0 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -457,11 +457,11 @@ the options, the profile list and the rest all work the same way.
 Each item is read as you reach it, along with whatever the game draws for
 it, such as a squad's description and price or a pilot's ability.
 
-### Review buffers, on the island map
+### Review buffers, on the island map and the mech screen
 
-Holding Ctrl turns the arrows from moving into reading. A buffer is a short
-list about the region you are on, or about the island as a whole, and it is
-read one line at a time. The idea comes from Say the Spire.
+A buffer is a short list about whatever you are on, or about the screen as
+a whole, and it is read one line at a time. The idea comes from Say the
+Spire.
 
 | Key | What it does |
 | --- | --- |
@@ -469,13 +469,22 @@ read one line at a time. The idea comes from Say the Spire.
 | Ctrl + Down, Ctrl + Up | The same, if your screen reader lets them through |
 | Ctrl + Right, Ctrl + Left | Next and previous buffer |
 
-There are four: Region (threat, each objective with what it pays, the
+The island map has four: Region (threat, each objective with what it pays, the
 total, the borders), Available missions, CEO briefings, and Resources.
-Moving to another region goes back to its Region buffer. At either end the
-line is said again. Nothing here moves the pointer or reads the screen.
+Moving to another region goes back to its Region buffer.
+
+The mech screen has six: Mech (everything at a glance), Pilot, Reactor,
+Weapon 1, Weapon 2 and Storage. You start in the one your stop belongs to:
+standing on "Weapon 1, upgrade 2", Page Down reads weapon 1. The game's own
+record does not move while this screen is open, so after you install or move
+something the lines that depend on it say so, and say where to stand to hear
+the new figure.
+
+At either end the line is said again. Nothing here moves the pointer or
+reads the screen.
 
 JAWS has its own use for Ctrl + Up and Down, and the game may then get plain
-arrows instead, which move to another region. Page Up and Page Down avoid
+arrows instead, which move the focus. Page Up and Page Down avoid
 that. To have Ctrl + Up and Down as well, run `jaws_keys.cmd` from the
 installer's folder. It adds one small key map that applies in Into the
 Breach only, and `jaws_keys.cmd remove` takes it out.

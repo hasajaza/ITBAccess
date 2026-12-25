@@ -75,7 +75,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.35.1 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.36.0 started ==="
 
 # ------------------------------------------------------------- win32 glue
 
@@ -526,6 +526,115 @@ function DoFullscreenCheck() {
     }
 }
 
+# --------------------------------------------- where the pixels come from
+#
+# 1.36.0: THE GAME'S OWN FRAME, WHEN THE DESKTOP'S IS BLACK.
+#
+#     "usually full screen should work well and gives me all the info so
+#      what happened ?"
+#
+# In full screen the desktop copy is sometimes pure black. The mod then
+# takes the frame from inside the game and leaves the boxes it needs in a
+# text file: a bitmap, in base64. "v" names the file, and the ONE request
+# after it reads from that instead of from the desktop. Nothing else about
+# reading changes: the boxes are enlarged to the size the desktop copy
+# would have had, so every measurement further down still holds.
+#
+# Payload: "file|frameW,frameH|x,y,w,h;x,y,w,h;..." in the frame's pixels.
+# The boxes are one under the other in the bitmap, in that order.
+$script:pic = $null
+
+function Clear-Picture() {
+    if ($script:pic -ne $null) {
+        try { $script:pic.Bmp.Dispose() } catch { }
+        $script:pic = $null
+    }
+}
+
+function Load-Picture([string]$payload) {
+    Clear-Picture
+    try {
+        Add-Type -AssemblyName System.Drawing
+        $bits = $payload -split '\|'
+        if ($bits.Count -lt 3) { Write-Log "PICTURE: bad payload $payload"; return }
+        if ($bits[0] -notmatch '^picture\d+\.txt$') { Write-Log "PICTURE: bad name $($bits[0])"; return }
+
+        $text = [System.IO.File]::ReadAllText((Join-Path $root $bits[0]))
+        $raw = [Convert]::FromBase64String($text)
+        $ms = New-Object System.IO.MemoryStream(,$raw)
+        $first = [System.Drawing.Bitmap]::new($ms)
+        # A copy, so the stream can be let go.
+        $bmp = [System.Drawing.Bitmap]::new($first)
+        $first.Dispose()
+        $ms.Dispose()
+
+        $size = $bits[1] -split ','
+        $boxes = New-Object System.Collections.ArrayList
+        [int]$row = 0
+        foreach ($one in ($bits[2] -split ';')) {
+            $n = $one -split ','
+            [void]$boxes.Add(@{ X = [int]$n[0]; Y = [int]$n[1]; W = [int]$n[2]; H = [int]$n[3]; Row = $row })
+            $row = $row + [int]$n[3]
+        }
+        if ($row -ne $bmp.Height) {
+            Write-Log "PICTURE: the bitmap is $($bmp.Height) high and the boxes need $row, so it is not used"
+            $bmp.Dispose()
+            return
+        }
+        $script:pic = @{ Bmp = $bmp; W = [double]$size[0]; H = [double]$size[1]; Boxes = $boxes }
+        Write-Log "PICTURE: $($bits[0]) holds $($boxes.Count) box(es) of the game's own $($size[0])x$($size[1]) frame"
+    } catch {
+        Write-Log "PICTURE: could not be loaded - $($_.Exception.Message)"
+        $script:pic = $null
+    }
+}
+
+# A piece of the screen, in screen pixels. $w is what GetWindowInfo gave.
+function Get-Grab([int]$sx, [int]$sy, [int]$gw, [int]$gh, $w) {
+    $out = [System.Drawing.Bitmap]::new($gw, $gh)
+    $g = [System.Drawing.Graphics]::FromImage($out)
+    if ($script:pic -eq $null) {
+        $g.CopyFromScreen($sx, $sy, 0, 0, $out.Size)
+        $g.Dispose()
+        return $out
+    }
+
+    # Screen pixels for one pixel of the frame.
+    [double]$ax = [double]$w.Width / $script:pic.W
+    [double]$ay = [double]$w.Height / $script:pic.H
+    # The middle of the piece, in the frame.
+    [double]$mx = ($sx - $w.OriginX + ($gw / 2.0)) / $ax
+    [double]$my = ($sy - $w.OriginY + ($gh / 2.0)) / $ay
+    # Of the boxes holding it, the one that holds it most centrally: two
+    # pip lines can lie close enough for their spare edges to overlap.
+    $best = $null
+    [double]$bestOff = 0
+    foreach ($b in $script:pic.Boxes) {
+        if (($mx -lt $b.X) -or ($my -lt $b.Y) -or ($mx -gt ($b.X + $b.W)) -or ($my -gt ($b.Y + $b.H))) { continue }
+        [double]$off = [Math]::Abs($mx - $b.X - ($b.W / 2.0)) + [Math]::Abs($my - $b.Y - ($b.H / 2.0))
+        if (($best -eq $null) -or ($off -lt $bestOff)) { $best = $b; $bestOff = $off }
+    }
+    if ($best -eq $null) {
+        Write-Log "PICTURE: no box holds screen ($sx,$sy) ${gw}x${gh}"
+        $g.Dispose()
+        return $out
+    }
+
+    # Windows stretches the frame the same way when it shows it.
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::Bilinear
+    if (($ax -eq 1.0) -and ($ay -eq 1.0)) {
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::NearestNeighbor
+    }
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::Half
+    $to = [System.Drawing.RectangleF]::new(
+        [float]($best.X * $ax + $w.OriginX - $sx), [float]($best.Y * $ay + $w.OriginY - $sy),
+        [float]($best.W * $ax), [float]($best.H * $ay))
+    $from = [System.Drawing.RectangleF]::new([float]0, [float]$best.Row, [float]$best.W, [float]$best.H)
+    $g.DrawImage($script:pic.Bmp, $to, $from, [System.Drawing.GraphicsUnit]::Pixel)
+    $g.Dispose()
+    return $out
+}
+
 # ----------------------------------------------------------------- actions
 
 function DoClick([string]$payload, [bool]$moveOnly = $false,
@@ -662,10 +771,7 @@ function DoPipMap([string]$payload) {
         Add-Type -AssemblyName System.Drawing
 
         $step = 'capture'
-        $grab = [System.Drawing.Bitmap]::new($rw, $rh)
-        $g = [System.Drawing.Graphics]::FromImage($grab)
-        $g.CopyFromScreen($rx, $ry, 0, 0, $grab.Size)
-        $g.Dispose()
+        $grab = Get-Grab $rx $ry $rw $rh $w
 
         Write-Log "PIPMAP: game ($($bits[2]),$($bits[3])) $($bits[4])x$($bits[5]) -> screen ($rx,$ry) ${rw}x${rh}"
 
@@ -783,10 +889,7 @@ function DoColours([string]$payload) {
             [int]$py = [Math]::Round($w.OriginY + ([double]$bits[$k + 1] * $scaleY))
 
             $step = "capture point $i"
-            $grab = [System.Drawing.Bitmap]::new(($half * 2 + 1), ($half * 2 + 1))
-            $g = [System.Drawing.Graphics]::FromImage($grab)
-            $g.CopyFromScreen(($px - $half), ($py - $half), 0, 0, $grab.Size)
-            $g.Dispose()
+            $grab = Get-Grab ($px - $half) ($py - $half) ($half * 2 + 1) ($half * 2 + 1) $w
 
             [int]$sumR = 0; [int]$sumG = 0; [int]$sumB = 0; [int]$n = 0
             [int]$bestR = 0; [int]$bestG = 0; [int]$bestB = 0; [int]$bestS = -1
@@ -905,10 +1008,7 @@ function DoPips([string]$payload) {
             [int]$cy = [Math]::Min($ay, $by)
             [int]$cw = $dx + 1
             [int]$ch = $dy + 1
-            $grab = [System.Drawing.Bitmap]::new($cw, $ch)
-            $g = [System.Drawing.Graphics]::FromImage($grab)
-            $g.CopyFromScreen($cx, $cy, 0, 0, $grab.Size)
-            $g.Dispose()
+            $grab = Get-Grab $cx $cy $cw $ch $w
 
             # 1.29.0: WHERE each run sits, not only how many there are.
             #
@@ -1406,10 +1506,7 @@ function DoReadRegion([string]$payload) {
         Add-Type -AssemblyName System.Runtime.WindowsRuntime
 
         $step = 'capture'
-        $grab = [System.Drawing.Bitmap]::new($rw, $rh)
-        $g = [System.Drawing.Graphics]::FromImage($grab)
-        $g.CopyFromScreen($rx, $ry, 0, 0, $grab.Size)
-        $g.Dispose()
+        $grab = Get-Grab $rx $ry $rw $rh $w
 
         # Recognition ignores a lone character, particularly a pale one on
         # a dark background: saved people (four digits) read perfectly
@@ -1759,21 +1856,27 @@ function DoReadBox([string]$payload) {
         if ($rh -lt 4) { $rh = 4 }
 
         Add-Type -AssemblyName System.Drawing
-        $grab = [System.Drawing.Bitmap]::new($rw, $rh)
-        $g = [System.Drawing.Graphics]::FromImage($grab)
-        $g.CopyFromScreen($rx, $ry, 0, 0, $grab.Size)
-        $g.Dispose()
+        $grab = Get-Grab $rx $ry $rw $rh $w
 
         [int]$bright = 0
         [int]$total = 0
+        [int]$most = 0
         for ($py = 0; $py -lt $rh; $py++) {
             for ($px = 0; $px -lt $rw; $px++) {
                 $c = $grab.GetPixel($px, $py)
                 $total = $total + 1
-                if (($c.R + $c.G + $c.B) -gt 300) { $bright = $bright + 1 }
+                [int]$sum = $c.R + $c.G + $c.B
+                if ($sum -gt $most) { $most = $sum }
+                if ($sum -gt 300) { $bright = $bright + 1 }
             }
         }
         $grab.Dispose()
+
+        # 1.36.0: nothing but pure black is a capture that did not happen.
+        if ($most -eq 0) {
+            Write-Log 'box: blank - the screen could not be captured'
+            return
+        }
 
         $share = 0.0
         if ($total -gt 0) { $share = 100.0 * $bright / $total }
@@ -1895,15 +1998,16 @@ while ($true) {
                         'b'     { DoClick $parts[2] $false $true }
                         'g'     { DoDrag $parts[2] }
                         'h'     { DoHoldClick $parts[2] }
-                        'l'     { DoPips $parts[2] }
-                        'o'     { DoColours $parts[2] }
-                        'q'     { DoPipMap $parts[2] }
+                        'v'     { Load-Picture $parts[2] }
+                        'l'     { DoPips $parts[2]; Clear-Picture }
+                        'o'     { DoColours $parts[2]; Clear-Picture }
+                        'q'     { DoPipMap $parts[2]; Clear-Picture }
                         'p'     { DoClickHere }
                         'f'     { DoFullscreenCheck }
                         't'     { DoSelfTest }
                         's'     { DoScreenshot }
-                        'r'     { DoReadRegion $parts[2] }
-                        'k'     { DoReadBox $parts[2] }
+                        'r'     { DoReadRegion $parts[2]; Clear-Picture }
+                        'k'     { DoReadBox $parts[2]; Clear-Picture }
                         'y'     { DoKeyTap $parts[2] }
                         'n'     { Speak $parts[2] $false }
                         default { Speak $parts[2] $true }

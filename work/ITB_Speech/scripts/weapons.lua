@@ -3118,6 +3118,42 @@ local function upgradeLine(id, def, n)
 end
 
 --[[
+	2.15.0: the same facts as separate lines, for the review buffers: the
+	lines about the weapon, then one line for each upgrade.
+--]]
+function ITBWeapons.weaponLines(id)
+	if type(id) ~= "string" or id == "" then return nil end
+	local def = rawget(_G, id)
+	if type(def) ~= "table" then return nil end
+
+	local out = { wtext(id .. "_Name") or id }
+	local cls = rawget(def, "Class")
+	if type(cls) == "string" and cls ~= "" and CLASS_TEXT[cls] then
+		out[#out + 1] = trimStop(wtext(CLASS_TEXT[cls]) or cls)
+	elseif rawget(def, "Passive") ~= nil then
+		out[#out + 1] = trimStop(wtext("Skill_ClassPassive") or "Passive")
+	end
+	local desc = wtext(id .. "_Description")
+	if desc then out[#out + 1] = trimStop((desc:gsub("[\r\n]+", " "))) end
+
+	local d, r = wnum(def, "Damage"), wnum(def, "Range")
+	if d ~= nil and d > 0 then out[#out + 1] = "Damage " .. d end
+	if r ~= nil and r > 0 then out[#out + 1] = "Range " .. r end
+	local self = wnum(def, "SelfDamage")
+	if self ~= nil and self > 0 then out[#out + 1] = "Damage to itself " .. self end
+	local lim = wnum(def, "Limited")
+	if lim ~= nil and lim > 0 then
+		out[#out + 1] = plural(lim, "use") .. " per battle"
+	end
+
+	local ups = {}
+	for n = 1, wnum(def, "Upgrades") or 0 do
+		ups[n] = upgradeLine(id, def, n)
+	end
+	return out, ups
+end
+
+--[[
 	Everything the game holds about a weapon, in one spoken line.
 
 	Returns the sentence, or nil when there is no such table - in which

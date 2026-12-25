@@ -1,4 +1,4 @@
--- ITB Speech 2.14.1
+-- ITB Speech 2.15.0
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.14.1",
+	version = "2.15.0",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -685,6 +685,55 @@ end
 	certainly will too, and the player deserves the reason attached to
 	whichever stop he presses next rather than to the one unlucky box.
 --]]
+--[[
+	2.15.0: THE PICTURE FROM INSIDE THE GAME, WHEN THE DESKTOP'S IS BLACK.
+
+	    "usually full screen should work well and gives me all the info
+	     so what happened ?"
+
+	Every request that needs pixels goes out through sendCapture. It is
+	the old writeLine, unless a capture has come back black: then the
+	game's own frame is taken first (gamepicture.lua), and the companion
+	is told, with "v", to read the next request from that.
+
+	picture is nil while the desktop is being used, "own" once a black
+	capture has moved us to the game's frame, and "failed" when that did
+	not help either. A window that is not full screen puts it back to
+	nil, in askFullscreen.
+--]]
+local function sendCapture(flag, payload, boxes)
+	if ITBSpeech.picture ~= "own" or ITBPicture == nil then
+		writeLine(flag, payload)
+		return
+	end
+	ITBPicture.ask(boxes, function(note)
+		if note ~= nil then
+			writeLine("v", note)
+		else
+			ITBSpeech.picture = "failed"
+		end
+		writeLine(flag, payload)
+	end)
+end
+
+-- After a black capture: true when the same thing is worth asking again.
+function ITBSpeech.useOwnPicture()
+	if ITBSpeech.picture == "own" then
+		ITBSpeech.picture = "failed"
+		LOG("ITB Speech: the game's own frame was black as well, so the "
+			.. "desktop is used again")
+		return false
+	end
+	if ITBSpeech.picture == "failed" or ITBPicture == nil
+		or not ITBPicture.usable() then
+		return false
+	end
+	ITBSpeech.picture = "own"
+	LOG("ITB Speech: the desktop capture is black, so from now on the "
+		.. "picture is taken from inside the game")
+	return true
+end
+
 function ITBSpeech.captureIsBlank()
 	local at = ITBSpeech.screenBlankAt
 	if type(at) ~= "number" then return false end
@@ -731,6 +780,13 @@ function ITBSpeech.readRegionAsk(x, y, w, h, digitsOnly, onDone)
 			that is about to be told "nothing" can say why.
 		--]]
 		if blankNow ~= nil and blankNow ~= blankBefore then
+			-- 2.15.0: asked again from the game's own frame - but not
+			-- before the empty answer to this one is in, or that would
+			-- be taken for the answer to the next.
+			if now ~= nil and now ~= before and ITBSpeech.useOwnPicture() then
+				ITBSpeech.readRegionAsk(x, y, w, h, digitsOnly, onDone)
+				return
+			end
 			ITBSpeech.screenBlankAt = os.clock()
 			LOG("ITB Speech: the companion reports that the screen could "
 				.. "not be captured, so no reading off the screen can "
@@ -947,7 +1003,14 @@ local function lastPipsLine()
 	if not f then return nil end
 	local last = nil
 	for line in f:lines() do
-		if line:find("PIPS: ") then last = line end
+		-- 2.15.0: answers only. The companion explains a black capture in
+		-- two lines before it says "blank", and catching one of those
+		-- between two looks was taken for an answer with no pips in it.
+		if line:find("PIPS: blank") or line:find("PIPS: %d")
+			or line:find("PIPS: %s*$") or line:find("PIPS: no ")
+			or line:find("PIPS: bad") or line:find("PIPS: payload") then
+			last = line
+		end
 	end
 	f:close()
 	return last
@@ -1010,6 +1073,8 @@ function ITBSpeech.askFullscreen(onDone)
 			if word == "yes" then pcall(onDone, true)
 			elseif word == "no" then pcall(onDone, false)
 			else pcall(onDone, nil) end
+			-- 2.15.0: in a window the desktop capture has always worked.
+			if word == "no" then ITBSpeech.picture = nil end
 			return
 		end
 		if tries < 8 then
@@ -1027,6 +1092,7 @@ function ITBSpeech.readPips(lines, onDone)
 	local before = lastPipsLine()
 
 	local bits = { tostring(ScreenSizeX()), tostring(ScreenSizeY()), tostring(#lines) }
+	local boxes = {}
 	for _, l in ipairs(lines) do
 		local x1, y1 = ITBSpeech.shotPoint(l[1], l[2])
 		local x2, y2 = ITBSpeech.shotPoint(l[3], l[4])
@@ -1034,8 +1100,10 @@ function ITBSpeech.readPips(lines, onDone)
 		bits[#bits + 1] = tostring(math.floor(y1 + 0.5))
 		bits[#bits + 1] = tostring(math.floor(x2 + 0.5))
 		bits[#bits + 1] = tostring(math.floor(y2 + 0.5))
+		boxes[#boxes + 1] = { math.min(x1, x2), math.min(y1, y2),
+			math.abs(x2 - x1) + 1, math.abs(y2 - y1) + 1 }
 	end
-	writeLine("l", table.concat(bits, ","))
+	sendCapture("l", table.concat(bits, ","), boxes)
 	LOGF("ITB Speech: asked for %d line(s) of power pips", #lines)
 
 	local tries = 0
@@ -1054,6 +1122,10 @@ function ITBSpeech.readPips(lines, onDone)
 				paid for a Health upgrade.
 			--]]
 			if body:find("blank") then
+				if ITBSpeech.useOwnPicture() then
+					ITBSpeech.readPips(lines, onDone)
+					return
+				end
 				ITBSpeech.screenBlankAt = os.clock()
 				LOG("ITB Speech: the companion could not capture the screen, "
 					.. "so no power pip was read")
@@ -1161,12 +1233,15 @@ function ITBSpeech.readColours(points, onDone)
 
 	local bits = { tostring(ScreenSizeX()), tostring(ScreenSizeY()),
 		tostring(#points) }
+	local boxes = {}
 	for _, pt in ipairs(points) do
 		local x, y = ITBSpeech.shotPoint(pt[1], pt[2])
 		bits[#bits + 1] = tostring(math.floor(x + 0.5))
 		bits[#bits + 1] = tostring(math.floor(y + 0.5))
+		-- The companion looks seven screen pixels each way.
+		boxes[#boxes + 1] = { x - 8, y - 8, 17, 17 }
 	end
-	writeLine("o", table.concat(bits, ","))
+	sendCapture("o", table.concat(bits, ","), boxes)
 	LOGF("ITB Speech: asked for the colour at %d point(s)", #points)
 
 	local tries = 0
@@ -1176,6 +1251,14 @@ function ITBSpeech.readColours(points, onDone)
 		if now ~= nil and now ~= before then
 			local body = now:match("COLOURS: (.*)$") or ""
 			LOGF("ITB Speech: colours came back as '%s'", body)
+
+			-- 2.15.0: black at every point is the capture, not the board.
+			if body:find("=") and not body:find("=0*[1-9A-F]")
+				and not body:find("/0*[1-9A-F]")
+				and ITBSpeech.useOwnPicture() then
+				ITBSpeech.readColours(points, onDone)
+				return
+			end
 
 			local out = {}
 			for idx, a, pk in body:gmatch("(%d+)=(%x%x%x%x%x%x)/(%x%x%x%x%x%x)") do
@@ -1235,11 +1318,11 @@ function ITBSpeech.readRegion(x, y, w, h, digitsOnly, quiet)
 	--]]
 	local ix, iy = math.floor(x + 0.5), math.floor(y + 0.5)
 	local iw, ih = math.floor(w + 0.5), math.floor(h + 0.5)
-	writeLine("r", string.format("%d,%d,%d,%d,%d,%d,%s,%s",
+	sendCapture("r", string.format("%d,%d,%d,%d,%d,%d,%s,%s",
 		ix, iy, iw, ih,
 		ScreenSizeX(), ScreenSizeY(),
 		digitsOnly and "digits" or "text",
-		quiet and "quiet" or "aloud"))
+		quiet and "quiet" or "aloud"), { { ix, iy, iw, ih } })
 	LOGF("ITB Speech: read region (%d,%d) %dx%d", ix, iy, iw, ih)
 end
 
@@ -1254,8 +1337,8 @@ end
 function ITBSpeech.pipMap(x, y, w, h)
 	local ix, iy = math.floor(x + 0.5), math.floor(y + 0.5)
 	local iw, ih = math.floor(w + 0.5), math.floor(h + 0.5)
-	writeLine("q", string.format("%d,%d,%d,%d,%d,%d",
-		ScreenSizeX(), ScreenSizeY(), ix, iy, iw, ih))
+	sendCapture("q", string.format("%d,%d,%d,%d,%d,%d",
+		ScreenSizeX(), ScreenSizeY(), ix, iy, iw, ih), { { ix, iy, iw, ih } })
 	LOGF("ITB Speech: asked for a pip map of (%d,%d) %dx%d", ix, iy, iw, ih)
 end
 
@@ -1266,12 +1349,46 @@ end
 	says which way round: for the tutorial tips box the square is white
 	when empty, so a high bright share means off.
 --]]
+local function lastBoxLine()
+	local f = io.open("mods/ITB_Speech/companion.log", "r")
+	if not f then return nil end
+	local last = nil
+	for line in f:lines() do
+		if line:find("  box: ") then last = line end
+	end
+	f:close()
+	return last
+end
+
 function ITBSpeech.readBox(x, y, w, h, percent, highWord, lowWord)
-	writeLine("k", string.format("%d,%d,%d,%d,%d,%d,%d,%s,%s",
+	local before = lastBoxLine()
+	sendCapture("k", string.format("%d,%d,%d,%d,%d,%d,%d,%s,%s",
 		math.floor(x + 0.5), math.floor(y + 0.5),
 		math.floor(w + 0.5), math.floor(h + 0.5),
 		ScreenSizeX(), ScreenSizeY(),
-		math.floor(percent + 0.5), highWord, lowWord))
+		math.floor(percent + 0.5), highWord, lowWord), { { x, y, w, h } })
+
+	-- 2.15.0: a black capture used to be answered with lowWord, which is a
+	-- statement about a box nobody saw. The companion now says nothing.
+	local tries = 0
+	local function look()
+		tries = tries + 1
+		local now = lastBoxLine()
+		if now ~= nil and now ~= before then
+			if now:find("blank") then
+				if ITBSpeech.useOwnPicture() then
+					ITBSpeech.readBox(x, y, w, h, percent, highWord, lowWord)
+				else
+					ITBSpeech.screenBlankAt = os.clock()
+					ITBSpeech.say("That box could not be read."
+						.. ITBSpeech.blankTail(), false)
+				end
+			end
+			return
+		end
+		if tries < 8 then modApi:scheduleHook(300, function() pcall(look) end) end
+	end
+	modApi:scheduleHook(300, function() pcall(look) end)
 end
 
 function ITBSpeech.click(x, y)
@@ -1732,7 +1849,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.14.1: initialization successful")
+	LOG("ITB Speech 2.15.0: initialization successful")
 end
 
 --[[
@@ -2228,6 +2345,17 @@ function speechMod:load(options, version)
 		LOG("ITB Speech: memprobe module loaded")
 	else
 		LOGF("ITB Speech: memprobe module FAILED to load: %s", tostring(errMp))
+	end
+
+	-- 2.15.0: the game's own frame, for when the desktop capture is black.
+	-- After memprobe, whose way of opening memedit it uses.
+	local okGp, errGp = pcall(function()
+		require(self.scriptPath .. "gamepicture")
+	end)
+	if okGp then
+		LOG("ITB Speech: gamepicture module loaded")
+	else
+		LOGF("ITB Speech: gamepicture module FAILED to load: %s", tostring(errGp))
 	end
 
 	local okRw, errRw = pcall(function()
@@ -3238,7 +3366,7 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.14.1)")
+	LOG("ITB Speech: loading successful (2.15.0)")
 end
 
 return speechMod
