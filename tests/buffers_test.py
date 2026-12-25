@@ -44,11 +44,11 @@ function ScreenSizeY() return 961 end
 REWARD_REP, REWARD_POWER, REWARD_TECH = 0, 1, 2
 SDLKeycodes = setmetatable({ ARROW_UP=1, ARROW_DOWN=2, ARROW_LEFT=3,
     ARROW_RIGHT=4, n=5, o=6, r=7, HOME=8, END=9, RETURN=10, RETURN2=11,
-    ESCAPE=12 }, { __index = function() return -1 end })
+    ESCAPE=12, PAGEUP=13, PAGEDOWN=14, CTRL_LEFT=15, CTRL_RIGHT=16 }, { __index = function() return -1 end })
 CTRL = false
 sdlext = { isCtrlDown = function() return CTRL end,
     isShiftDown = function() return false end,
-    isConsoleOpen = function() return false end,
+    isConsoleOpen = function() return CONSOLE == true end,
     addPreKeyDownHook = function(f) keyhooks[#keyhooks+1] = f end }
 modApi = { scheduleHook = function(_, ms, f) hooks[#hooks+1] = f end,
     getGameState = function() return "Island" end,
@@ -231,6 +231,54 @@ nxt = plain(L, DOWN)
 w = ctrl(L, DOWN)
 check("moving the focus goes back to that region's own buffer",
       not w.startswith("Resources") and "reactor" not in w, (nxt, w))
+
+print("buffers_test: Page Up and Page Down, for when Ctrl never arrives")
+PGUP, PGDN, CTRL_KEY = 13, 14, 15
+A, B = world(), world()
+plain(A, DOWN), plain(B, DOWN)
+walk_a = [ctrl(A, k) for k in (DOWN, DOWN, DOWN, UP, RIGHT, DOWN, UP)]
+walk_b = [ctrl(B, k) if k == RIGHT else plain(B, k)
+          for k in (PGDN, PGDN, PGDN, PGUP, RIGHT, PGDN, PGUP)]
+check("they read the very lines Ctrl+Down and Up read", walk_a == walk_b,
+      (walk_a, walk_b))
+check("and leave the focus where it was",
+      B.eval("ITBIslandMap.focus") == A.eval("ITBIslandMap.focus") == 1)
+L = world()
+plain(L, DOWN)
+moved = L.eval("#pointer")
+took, _ = L.eval("function() return press(14, false) end")()
+check("they are taken, and nothing is pointed at",
+      took is True and L.eval("#pointer") == moved)
+L.execute("CONSOLE = true")
+took, words = L.eval("function() return press(14, false) end")()
+check("the loader's console keeps them", not took and words == "", words)
+
+# His log: one Ctrl+Up came as three plain arrows, up up down.
+L = world()
+for _ in range(3):
+    plain(L, DOWN)
+at = L.eval("ITBIslandMap.focus")
+took, _ = L.eval("function() return press(15, false) end")()
+check("Ctrl on its own is left to the game", not took)
+for k in (UP, UP, DOWN):
+    plain(L, k)
+notes = [x for x in L.eval("logged").values() if "WITHOUT Ctrl" in x]
+check("the burst in his log is named in the log", len(notes) == 3, notes)
+print("       | " + notes[0])
+check("and moves the focus as it did for him",
+      L.eval("ITBIslandMap.focus") == at - 1)
+L.execute("CLOCK = CLOCK + 60")
+plain(L, DOWN)
+check("an ordinary arrow is not logged", len([
+    x for x in L.eval("logged").values() if "WITHOUT Ctrl" in x]) == 3)
+
+L = world("""T = ITBBuffers.new("t")
+  T:add({ key = "a", label = "Missions", build = function()
+      return { "the region at the left. Protect it", "6 power" } end })""")
+L.execute("T:moveItem(1) T:moveItem(1)")
+got = list(L.eval("said").values())[-2:]
+check("an unnamed region starts its line with a capital, nothing else moves",
+      got == ["Missions. The region at the left. Protect it", "6 power"], got)
 
 print("buffers_test: figures that cannot be trusted")
 L = world("SAVED = false")

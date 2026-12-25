@@ -48,12 +48,17 @@ function Get-BlankReason() {
         $hr = [ItbInput]::SHQueryUserNotificationState([ref]$state)
         if ($hr -ne 0) { return "Windows would not say what is on screen (hr $hr)" }
         switch ($state) {
+            # 1.35.1: the numbers are QUERY_USER_NOTIFICATION_STATE's, and
+            # 1.34.0 had most of them wrong. State 2 is what a full-screen
+            # window gives, and it was reported as nothing special.
+            1 { return "nobody is at the screen (state 1) - it is locked, a screen saver is on, or another user is signed in" }
+            2 { return "a program is running full screen (state 2) - if that is the game, its picture never reaches the desktop, so a capture is black; switching the game to windowed gives the pixels back" }
             3 { return "a Direct3D program is holding the screen exclusively (state 3) - the game is in full screen, and a desktop capture of it is black by design; switching the game to windowed gives the pixels back" }
-            4 { return "the screen is being presented to (state 4)" }
-            5 { return "the screen is locked or a secure desktop is up (state 5)" }
-            6 { return "a program is running full screen without Direct3D (state 6)" }
-            7 { return "the display is in a low-power state (state 7)" }
-            default { return "Windows reports nothing special on screen (state $state) - the game is NOT in exclusive full screen, so the black is the window presenting past the desktop, which Windows 11's optimizations for windowed games does" }
+            4 { return "Windows is in presentation mode (state 4)" }
+            5 { return "nothing is running full screen (state 5, the normal one) - so the black is the window presenting past the desktop, which Windows 11's optimizations for windowed games does" }
+            6 { return "Windows is in quiet time (state 6), which says nothing about the picture" }
+            7 { return "a Windows Store app is running (state 7)" }
+            default { return "Windows gave a state with no known meaning (state $state)" }
         }
     } catch {
         return "the screen state could not be asked for: $($_.Exception.Message)"
@@ -70,7 +75,7 @@ if (-not $script:mutex.WaitOne(0)) {
     exit
 }
 
-Set-Content -Path $logPath -Value "=== ITB companion 1.35.0 started ==="
+Set-Content -Path $logPath -Value "=== ITB companion 1.35.1 started ==="
 
 # ------------------------------------------------------------- win32 glue
 

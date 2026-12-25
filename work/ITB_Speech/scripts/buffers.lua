@@ -10,6 +10,7 @@
 --
 --     Ctrl + Down / Up       next / previous line of this buffer
 --     Ctrl + Right / Left    next / previous buffer
+--     Page Down / Page Up    the same as Ctrl + Down / Up (2.14.1)
 --
 -- The code is this mod's own; what is kept is how it behaves:
 --   - the lines are built when they are asked for, never every frame;
@@ -73,7 +74,8 @@ local function rebuild(self, b, ctx)
 	if type(got) == "table" then
 		for _, line in ipairs(got) do
 			if type(line) == "string" and line ~= "" then
-				items[#items + 1] = line
+				-- A region with no name yet is "the region at the left".
+				items[#items + 1] = (line:gsub("^%l", string.upper))
 			end
 		end
 	end
@@ -161,26 +163,79 @@ function Set:moveBuffer(step, ctx)
 end
 
 --[[
+	2.14.1: CTRL + UP AND DOWN DO NOT ALWAYS ARRIVE.
+
+	    "it's not working"
+
+	His 25 December log, with JAWS speaking: every Ctrl + Left and Right
+	reached this module, and not one Ctrl + Up or Down did. In their place
+	came three PLAIN arrows inside a fifth of a second:
+
+	    23:08:12  focus 4 of 17
+	    23:08:12  focus 3 of 17
+	    23:08:12  focus 4 of 17
+
+	Ctrl + Up and Down are JAWS's own previous and next paragraph, so the
+	likely reading is that JAWS takes them and types arrows of its own.
+	Nothing in here can see a key that never came, and three plain arrows
+	cannot be told from three real ones, so they are not guessed at.
+
+	Page Up and Page Down read the lines too. They need no Ctrl, the game
+	binds neither, and his 21 December session, also with JAWS, shows each
+	press arriving once.
+
+	The trace is for the next log: an arrow with no Ctrl, just after Ctrl
+	went down, is what the paragraph above describes.
+--]]
+local ctrlDownAt = nil
+
+local function noteLostCtrl(owner, keycode)
+	if ctrlDownAt == nil then return end
+	local ms = (os.clock() - ctrlDownAt) * 1000
+	if ms > 1500 then return end
+	LOGF("ITB Buffers: %s, arrow %s came WITHOUT Ctrl, %d ms after Ctrl "
+		.. "went down", owner, tostring(keycode), ms)
+end
+
+--[[
 	Returns true when the press was a buffer key. focus() is only called
 	for one that is: it returns the visit number, the key of the focused
 	thing's buffer or nil, and the context the builders are given.
 --]]
 function ITBBuffers.key(set, keycode, focus)
 	local K = SDLKeycodes
-	if keycode ~= K.ARROW_UP and keycode ~= K.ARROW_DOWN
-		and keycode ~= K.ARROW_LEFT and keycode ~= K.ARROW_RIGHT then
+	if keycode == K.CTRL_LEFT or keycode == K.CTRL_RIGHT then
+		ctrlDownAt = os.clock()
 		return false
 	end
-	local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
-	if not okCtrl or down ~= true then return false end
+
+	local step, change
+	if keycode == K.PAGEDOWN then step = 1
+	elseif keycode == K.PAGEUP then step = -1
+	elseif keycode == K.ARROW_UP or keycode == K.ARROW_DOWN
+		or keycode == K.ARROW_LEFT or keycode == K.ARROW_RIGHT then
+		local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
+		if not okCtrl or down ~= true then
+			noteLostCtrl(set.owner, keycode)
+			return false
+		end
+		if keycode == K.ARROW_DOWN then step = 1
+		elseif keycode == K.ARROW_UP then step = -1
+		elseif keycode == K.ARROW_RIGHT then change = 1
+		else change = -1 end
+	else
+		return false
+	end
+
+	-- The loader's console scrolls on the page keys.
+	local okCon, open = pcall(function() return sdlext.isConsoleOpen() end)
+	if okCon and open == true then return false end
 
 	local ok, err = pcall(function()
 		local visit, key, ctx = focus()
 		set:bind(visit, key, ctx)
-		if keycode == K.ARROW_DOWN then set:moveItem(1, ctx)
-		elseif keycode == K.ARROW_UP then set:moveItem(-1, ctx)
-		elseif keycode == K.ARROW_RIGHT then set:moveBuffer(1, ctx)
-		else set:moveBuffer(-1, ctx) end
+		if step ~= nil then set:moveItem(step, ctx)
+		else set:moveBuffer(change, ctx) end
 	end)
 	if not ok then
 		LOGF("ITB Buffers: %s, the press failed: %s", set.owner, tostring(err))

@@ -67,11 +67,18 @@ check("state 3 is named as exclusive full screen",
 check("...and says what to do about it",
       "switching the game to windowed" in REASON,
       "the reading is no use without the remedy")
-check("the locked screen has its own answer",
-      "5 { return" in REASON and "locked" in REASON)
-check("anything else says the game is NOT in full screen",
-      "is NOT in exclusive full screen" in REASON
-      and "optimizations for windowed games" in REASON,
+LINE = {int(n): text for n, text in
+        re.findall(r"^\s+(\d) \{ return \"(.*)\" \}", REASON, re.M)}
+# QUERY_USER_NOTIFICATION_STATE: 1 not present, 2 busy, 3 D3D full screen,
+# 4 presentation mode, 5 accepts notifications, 6 quiet time, 7 app.
+check("every state Windows documents has an answer",
+      sorted(LINE) == [1, 2, 3, 4, 5, 6, 7], sorted(LINE))
+check("state 1 is the locked one", "locked" in LINE[1])
+check("state 2, which his full-screen session gave, is full screen",
+      "full screen" in LINE[2] and "switching the game to windowed" in LINE[2])
+check("state 5 is the normal one, not a locked screen",
+      "nothing is running full screen" in LINE[5] and "locked" not in LINE[5]
+      and "optimizations for windowed games" in LINE[5],
       "that is the other cause, and it needs a different remedy")
 check("the asking is inside a try",
       REASON.index("try {") < REASON.index("SHQueryUserNotificationState"))

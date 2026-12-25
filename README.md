@@ -6,11 +6,11 @@ game draws, and gives a keyboard interface for playing the whole game
 without sight.
 
 For Into the Breach 1.2.93 on Windows, with the Into the Breach Mod Loader
-2.9.5 or newer. Current version: 2.14.0.
+2.9.5 or newer. Current version: 2.14.1.
 
 ## Installing
 
-Download **[ITB_Access_Installer-2.14.0.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.14.0.zip)**,
+Download **[ITB_Access_Installer-2.14.1.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.14.1.zip)**,
 unzip it anywhere, and press `install.cmd`. It finds
 your copy of the game by asking Steam where its libraries are, installs the
 Mod Loader, this mod and NVDA's controller client, and says out loud what it
@@ -43,7 +43,7 @@ is the first thing to report.
                         and what to send with a bug report
     installer           the one-step installer, the Mod Loader zip it
                         installs, and NVDA's controller client
-    tests               16 suites, run with python3 and lupa. compile_test
+    tests               35 suites, run with python3 and lupa. compile_test
                         loads every module under Lua 5.1; the others drive
                         the modules against the shapes of real game data
     bump.sh             moves the version stamps

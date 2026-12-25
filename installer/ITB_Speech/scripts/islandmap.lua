@@ -5811,8 +5811,9 @@ function ITBIslandMap.install()
 		--]]
 		if ITBMapProbe and ITBMapProbe.observing then return false end
 
-		-- 2.14.0: Ctrl with the arrows reads the review buffers. Ahead of
-		-- the briefing, because it only reads and works over one too.
+		-- 2.14.0: Ctrl with the arrows reads the review buffers, and so do
+		-- Page Up and Page Down (2.14.1). Ahead of the briefing, because
+		-- it only reads and works over one too.
 		if ITBIslandMap.bufferKey(keycode) then return true end
 
 		-- A briefing this mod opened is still up: the preview panel covers

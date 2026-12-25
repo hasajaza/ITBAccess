@@ -36,6 +36,11 @@ One thing about JAWS: the game will not start while JAWS is running, so
 the order that works is close JAWS, start the game, start JAWS again. The
 mod notices JAWS arriving and switches to it on its own.
 
+jaws_keys.cmd, beside this file, is optional. JAWS keeps Ctrl + Up and
+Ctrl + Down for itself; this lets them through to the game, in Into the
+Breach only. Page Up and Page Down do the same job without it. To undo it,
+run: jaws_keys.cmd remove
+
 
 A BOX CALLED "RESTART REQUIRED"
 -------------------------------
