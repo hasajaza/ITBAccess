@@ -515,4 +515,36 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBPilotSelect.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBPilotSelect.review = {
+	items = items,      -- "Pilot 7 of 20" twenty times over is no list
+	extra = { { key = "pilots", label = "Unlocked pilots", build = function()
+		local out = {}
+		local prof = rawget(_G, "Profile")
+		if type(prof) ~= "table" or type(prof.pilots) ~= "table" then
+			return out
+		end
+		local function words(id)
+			local ok, t = pcall(ITBScreenText.raw, id)
+			if ok and type(t) == "string" and t ~= "" and t ~= id then
+				return (t:gsub("[\r\n]+", " "))
+			end
+		end
+		for _, id in pairs(prof.pilots) do
+			if type(id) == "string" then
+				local def = rawget(_G, id)
+				def = type(def) == "table" and def or {}
+				local bits = { words(def.Name or "") or words(id .. "_Name") or id }
+				if type(def.Skill) == "string" and def.Skill ~= "" then
+					bits[#bits + 1] = words("Pilot_" .. def.Skill .. "_Title")
+					bits[#bits + 1] = words("Pilot_" .. def.Skill .. "_Text")
+				end
+				out[#out + 1] = table.concat(bits, ". ")
+			end
+		end
+		table.sort(out)
+		return out
+	end } },
+}
+
 return ITBPilotSelect

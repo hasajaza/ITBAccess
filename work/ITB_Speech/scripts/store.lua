@@ -1714,4 +1714,33 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBStore.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBStore.review = {
+	items = items,
+	listLabel = "On offer",
+	-- Only the slots that hold something, and what each costs or is worth.
+	words = function(it, i)
+		if it.px == nil then return nil end
+		local drawn = (ITBStore.stock(4) or {})[i]
+		local name, cost = drawn ~= nil and drawn.name or nil, nil
+		local e = ITBStore.savedSlot(i)
+		if e ~= nil then
+			-- The saved list does not move while the shop is open. Once
+			-- Enter has been pressed only a picture can vouch for a slot.
+			if name == nil then
+				name = ITBStore.savedSlotWords(i)
+				if name ~= nil and ITBScreenBuffers.entered() then
+					name = name .. " when the shop opened"
+				end
+			end
+			cost = e.cost
+		end
+		if name == nil then return nil end
+		cost = cost or ITBStore.priceOf(i)
+		local buying = it.name:find("^Buy") ~= nil
+		return it.name .. ", " .. name .. (cost ~= nil and string.format(
+			", %s %d reputation", buying and "costs" or "is worth", cost) or "")
+	end,
+}
+
 return ITBStore

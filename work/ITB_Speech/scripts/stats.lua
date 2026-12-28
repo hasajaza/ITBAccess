@@ -401,4 +401,7 @@ function ITBStats.speakSquadWith(liveRep, liveCores)
 	end
 end
 
+-- 2.17.0: one mech of the squad in words, for the Squad review buffer.
+ITBStats.mechWords = function(p, index) return mechWords(p, index) end
+
 return ITBStats

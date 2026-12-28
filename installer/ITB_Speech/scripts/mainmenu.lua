@@ -376,4 +376,8 @@ function ITBMainMenu.install()
 	LOG("ITB MainMenu: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBMainMenu.review = { items = function() return ITEMS end,
+	words = function(it) return it.name end }
+
 return ITBMainMenu

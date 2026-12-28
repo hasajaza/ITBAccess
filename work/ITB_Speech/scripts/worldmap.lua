@@ -1180,4 +1180,13 @@ function ITBWorldMap.install()
 	LOG("ITB WorldMap: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBWorldMap.review = {
+	items = items,
+	words = function(it)
+		return it.name .. (it.locked and ", locked" or "")
+			.. (it.final and (". " .. it.detail) or "")
+	end,
+}
+
 return ITBWorldMap

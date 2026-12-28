@@ -270,6 +270,9 @@ local function collect()
 	return ordered
 end
 
+-- 2.17.0: for the Screen review buffer.
+ITBScreenBrowse.collect = collect
+
 function ITBScreenBrowse.refresh()
 	B.items = collect()
 	B.index = 0

@@ -226,4 +226,7 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBTutorialPrompt.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBTutorialPrompt.review = { items = items, words = function(it) return it.name end }
+
 return ITBTutorialPrompt

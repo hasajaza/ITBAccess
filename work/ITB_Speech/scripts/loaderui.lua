@@ -568,3 +568,8 @@ function ITBLoaderUi.install()
 
 	LOG("ITB LoaderUi: installed")
 end
+
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBLoaderUi.review = {
+	items = function() return ITBLoaderUi.items() end, words = wordsFor,
+}

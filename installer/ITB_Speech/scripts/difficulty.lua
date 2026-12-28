@@ -666,4 +666,7 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBDifficulty.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBDifficulty.review = { items = items, words = describe }
+
 return ITBDifficulty

@@ -1124,4 +1124,27 @@ function ITBSquadSelect.install()
 	LOG("ITB SquadSelect: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBSquadSelect.review = {
+	items = items,
+	-- Names only. Whether a squad is locked is what the game draws on it;
+	-- the loader's Profile has been wrong about it (see slotTooltip).
+	words = function(it, i)
+		if it.kind ~= "slot" then return it.name end
+		local e = rosterEntry(i, page())
+		return e ~= nil and e.name ~= nil and (it.name .. ", " .. e.name)
+			or it.name
+	end,
+	-- modApi's own lookup, which only reads. getStartingSquad does not.
+	mechs = function(it, i)
+		if it == nil or it.kind ~= "slot" or modApi.squadIndices == nil then
+			return {}
+		end
+		local e = rosterEntry(i, page())
+		local choice = e ~= nil and rawget(_G, e.key) or nil
+		if type(choice) ~= "number" then return {} end
+		return modApi:getSquadForChoice(choice).mechs
+	end,
+}
+
 return ITBSquadSelect

@@ -4,7 +4,7 @@ A screen-reader accessibility mod for Into the Breach. It speaks the board,
 the menus and every screen the game draws, and gives you a keyboard
 interface for playing without sight.
 
-Version 2.16.0. For Into the Breach 1.2.93 with the Into the Breach Mod
+Version 2.17.0. For Into the Breach 1.2.93 with the Into the Breach Mod
 Loader 2.9.5 or newer.
 
 
@@ -114,7 +114,7 @@ If you would rather do it yourself, or the installer cannot find your game:
    The folder name matters. The mod and the speech companion talk to each
    other through a file at mods\ITB_Speech\speech.txt, and that path is
    fixed in the mod's own code. A folder called ITB_Speech (1) or
-   ITB_Speech-2.16.0 will load and then stay completely silent.
+   ITB_Speech-2.17.0 will load and then stay completely silent.
 
 3. If you use NVDA, copy nvdaControllerClient.dll out of NVDA's own folder
    and into mods\ITB_Speech, beside speak.ps1. JAWS needs nothing. See
@@ -480,7 +480,7 @@ the options, the profile list and the rest all work the same way.
 Each item is read as you reach it, along with whatever the game draws for
 it, such as a squad's description and price or a pilot's ability.
 
-### Review buffers, on the island map and the mech screen
+### Review buffers, everywhere outside a fight
 
 A buffer is a short list about whatever you are on, or about the screen as
 a whole, and it is read one line at a time. The idea comes from Say the
@@ -502,6 +502,26 @@ standing on "Weapon 1, upgrade 2", Page Down reads weapon 1. The game's own
 record does not move while this screen is open, so after you install or move
 something the lines that depend on it say so, and say where to stand to hear
 the new figure.
+
+Every other screen has these, with the same keys. One with nothing in it is
+left out.
+
+| Buffer | What is in it |
+| --- | --- |
+| Item | What was said about the thing you are on, a sentence to a line |
+| Message | The same, on a panel or a dialog with nothing to move through |
+| Weapon | When that names a weapon: damage, range, power, upgrades |
+| Mechs | Hangar, squad window, custom squad: each mech and its weapon |
+| Achievements | On the achievements screen, those of the squad you are on |
+| Unlocked pilots | In the pilot window, each with its ability |
+| List | Everything the arrows can reach. In the shop, called On offer, with prices |
+| Squad, as saved | Your three mechs: world map, shop, rewards, head office |
+| Resources | On those same screens: reputation, cores, power |
+| Screen | Every line of text the game is drawing |
+
+In Options, Page Down and Page Up still move a slider while you are on one;
+Ctrl + Page Down and Ctrl + Page Up read there. On a panel with no list, End
+and Home change buffer too, as in a fight.
 
 At either end the line is said again. Nothing here moves the pointer or
 reads the screen.

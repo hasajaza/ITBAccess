@@ -309,4 +309,7 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBProfiles.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBProfiles.review = { items = items, words = function(it) return it.name end }
+
 return ITBProfiles

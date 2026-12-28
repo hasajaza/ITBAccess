@@ -159,4 +159,7 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBPauseMenu.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBPauseMenu.review = { items = items, words = function(it) return it.name end }
+
 return ITBPauseMenu

@@ -517,4 +517,14 @@ function ITBOptions.install()
 	LOG("ITB Options: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBOptions.review = {
+	items = function() return ITEMS end, words = describe,
+	-- Page Up and Down move the slider he is standing on, as before.
+	ownsPageKeys = function()
+		local it = ITEMS[ITBOptions.focus]
+		return it ~= nil and it.kind == "slider"
+	end,
+}
+
 return ITBOptions

@@ -326,4 +326,10 @@ function ITBGameOver.install()
 	LOG("ITB GameOver: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBGameOver.review = {
+	items = function() return ITBGameOver.pilots() end,
+	words = function(_, i) return describe(i) end,
+}
+
 return ITBGameOver

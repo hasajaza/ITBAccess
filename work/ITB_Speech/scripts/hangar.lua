@@ -1455,4 +1455,11 @@ function ITBHangar.install()
 	LOG("ITB Hangar: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBHangar.review = {
+	items = items,
+	words = function(it) return it.label() end,
+	mechs = function() return selectedMechIds() end,
+}
+
 return ITBHangar

@@ -288,4 +288,7 @@ function ITBModContent.install()
 	LOG("ITB ModContent: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBModContent.review = { items = items, words = function(it) return it.name end }
+
 return ITBModContent

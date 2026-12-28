@@ -407,4 +407,7 @@ function ITBLanguage.install()
 	LOG("ITB Language: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBLanguage.review = { items = rows, words = function(it) return it.text end }
+
 return ITBLanguage

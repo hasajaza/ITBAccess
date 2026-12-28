@@ -1208,3 +1208,15 @@ function ITBCustomize.install()
 
 	LOG("ITB Customize: installed")
 end
+
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBCustomize.review = {
+	items = function() return ITBCustomize.items() end,
+	words = function(it)
+		if it.kind == "slot" and it.entry == nil then return nil end
+		return it.label
+	end,
+	mechs = function(it)
+		return it ~= nil and it.entry ~= nil and { it.entry.mech } or {}
+	end,
+}

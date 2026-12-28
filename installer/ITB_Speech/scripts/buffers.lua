@@ -25,7 +25,8 @@
 --
 -- One screen at a time: a screen makes a set, adds its buffers, and hands
 -- its key presses to ITBBuffers.key. The island map was the first, the
--- mech screen (2.15.0) the second and the fight (2.16.0) the third.
+-- mech screen (2.15.0) the second and the fight (2.16.0) the third. The
+-- rest share one, in screenbuffers.lua (2.17.0).
 
 ITBBuffers = {}
 
@@ -215,6 +216,32 @@ local function noteLostCtrl(owner, keycode)
 end
 
 --[[
+	The keys most screens use: a step through the lines, or a change of
+	buffer, and the name of the key for the log. Nothing for any other key.
+--]]
+function ITBBuffers.usualKeys(owner, keycode)
+	local K = SDLKeycodes
+	if keycode == K.PAGEDOWN then return 1, nil, "Page Down" end
+	if keycode == K.PAGEUP then return -1, nil, "Page Up" end
+	if keycode ~= K.ARROW_UP and keycode ~= K.ARROW_DOWN
+		and keycode ~= K.ARROW_LEFT and keycode ~= K.ARROW_RIGHT then
+		return nil
+	end
+	local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
+	if not okCtrl or down ~= true then
+		noteLostCtrl(owner, keycode)
+		return nil
+	end
+	if keycode == K.ARROW_DOWN then return 1, nil, "Ctrl Down" end
+	if keycode == K.ARROW_UP then return -1, nil, "Ctrl Up" end
+	if keycode == K.ARROW_RIGHT then return nil, 1, "Ctrl Right" end
+	return nil, -1, "Ctrl Left"
+end
+
+-- A set with no buffers, for telling this module that Ctrl went down.
+ITBBuffers.none = ITBBuffers.new("none")
+
+--[[
 	Returns true when the press was a buffer key. focus() is only called
 	for one that is: it returns the visit number, the key of the focused
 	thing's buffer or nil, and the context the builders are given.
@@ -227,26 +254,10 @@ function ITBBuffers.key(set, keycode, focus)
 	end
 
 	local step, change, name
-	if set.map ~= nil then
-		-- 2.16.0: a screen with keys of its own. The fight has them.
-		step, change, name = set.map(keycode)
-		if step == nil and change == nil then return false end
-	elseif keycode == K.PAGEDOWN then step, name = 1, "Page Down"
-	elseif keycode == K.PAGEUP then step, name = -1, "Page Up"
-	elseif keycode == K.ARROW_UP or keycode == K.ARROW_DOWN
-		or keycode == K.ARROW_LEFT or keycode == K.ARROW_RIGHT then
-		local okCtrl, down = pcall(function() return sdlext.isCtrlDown() end)
-		if not okCtrl or down ~= true then
-			noteLostCtrl(set.owner, keycode)
-			return false
-		end
-		if keycode == K.ARROW_DOWN then step, name = 1, "Ctrl Down"
-		elseif keycode == K.ARROW_UP then step, name = -1, "Ctrl Up"
-		elseif keycode == K.ARROW_RIGHT then change, name = 1, "Ctrl Right"
-		else change, name = -1, "Ctrl Left" end
-	else
-		return false
-	end
+	-- 2.16.0: a set may have keys of its own. The fight does.
+	if set.map ~= nil then step, change, name = set.map(keycode)
+	else step, change, name = ITBBuffers.usualKeys(set.owner, keycode) end
+	if step == nil and change == nil then return false end
 
 	-- The loader's console scrolls on the page keys.
 	local okCon, open = pcall(function() return sdlext.isConsoleOpen() end)

@@ -364,3 +364,9 @@ function ITBHotkeyScreen.install()
 
 	LOG("ITB HotkeyScreen: installed")
 end
+
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBHotkeyScreen.review = {
+	items = function() return ITBHotkeyScreen.items() end,
+	words = phraseFor,
+}

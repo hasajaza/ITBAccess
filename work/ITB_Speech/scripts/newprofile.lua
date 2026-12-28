@@ -207,4 +207,8 @@ function ITBNewProfile.install()
 	LOG("ITB NewProfile: installed")
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBNewProfile.review = { items = function() return SPOTS end,
+	words = function(it) return it.name end }
+
 return ITBNewProfile

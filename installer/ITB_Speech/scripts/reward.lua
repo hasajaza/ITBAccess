@@ -207,4 +207,7 @@ if ITBAim ~= nil and ITBAim.register then
 		  active = function() return ITBReward.active end })
 end
 
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBReward.review = { items = items }      -- "Reward 1" says nothing as a list
+
 return ITBReward

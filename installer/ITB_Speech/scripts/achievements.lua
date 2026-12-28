@@ -834,3 +834,22 @@ function ITBAchievements.install()
 
 	LOG("ITB Achievements: installed")
 end
+
+-- 2.17.0: what screenbuffers.lua reviews on this screen.
+ITBAchievements.review = {
+	items = function() return ITBAchievements.items() end,
+	words = function(it) return it.name end,
+	-- The focused squad's or group's achievements. A locked squad's are
+	-- not listed, the same as on Enter.
+	extra = { { key = "achievements", label = "Achievements", bound = true,
+		build = function(it)
+			local out = {}
+			if it == nil or (it.squad ~= nil and it.squad.locked == true) then
+				return out
+			end
+			for _, id in ipairs(it.ids or (it.squad and it.squad.ids) or {}) do
+				out[#out + 1] = ITBAchievements.lineFor(id)
+			end
+			return out
+		end } },
+}

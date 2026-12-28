@@ -1,4 +1,4 @@
--- ITB Speech 2.16.0
+-- ITB Speech 2.17.0
 --
 -- Speech core plus the board interface bindings.
 --
@@ -52,7 +52,7 @@
 local speechMod = {
 	id = "ITB_Speech",
 	name = "ITB Access Speech",
-	version = "2.16.0",
+	version = "2.17.0",
 	modApiVersion = "2.9.5",
 	gameVersion = "1.2.93",
 	description = "Screen reader speech and keyboard board interface."
@@ -129,6 +129,9 @@ function ITBSpeech.say(text, interrupt)
 	ITBSpeech.histTotal = (ITBSpeech.histTotal or 0) + 1
 	-- A new line ends any walk through the old ones.
 	ITBSpeech.histAt = nil
+
+	-- 2.17.0: and the Item buffer keeps it, for whatever has the focus.
+	if ITBScreenBuffers ~= nil then pcall(ITBScreenBuffers.heard, text) end
 
 	writeLine(interrupt == false and "n" or "i", text)
 end
@@ -1849,7 +1852,7 @@ function speechMod:init(options)
 		next to "hotkeys module loaded" in load().
 	--]]
 
-	LOG("ITB Speech 2.16.0: initialization successful")
+	LOG("ITB Speech 2.17.0: initialization successful")
 end
 
 --[[
@@ -1895,6 +1898,19 @@ function speechMod:load(options, version)
 		return
 	end
 	ITBSpeech.modulesInstalled = true
+
+	--[[
+		2.17.0: THE REVIEW BUFFERS SEE EVERY KEY BEFORE ANY SCREEN DOES.
+
+		The screens take an arrow without asking whether Ctrl is down, so
+		the test has to come before all of them. It takes a key only when
+		it reads something with it; otherwise nothing changes.
+	--]]
+	sdlext.addPreKeyDownHook(function(keycode)
+		if ITBScreenBuffers == nil then return false end
+		local ok, taken = pcall(ITBScreenBuffers.key, keycode)
+		return ok and taken == true
+	end)
 
 	--[[
 		THE LOADER'S OWN DIALOG COMES FIRST.
@@ -3386,7 +3402,20 @@ function speechMod:load(options, version)
 		LOGF("ITB Speech: screenbrowse module FAILED to load: %s", tostring(errSb))
 	end
 
-	LOG("ITB Speech: loading successful (2.16.0)")
+	-- 2.17.0: after every screen, so a frame's changes are all in when it
+	-- looks. Its key hook is the first one registered, at the top of load().
+	local okSbu, errSbu = pcall(function()
+		require(self.scriptPath .. "screenbuffers")
+		ITBScreenBuffers.overlay = overlayShowing
+		ITBScreenBuffers.install()
+	end)
+	if okSbu then
+		LOG("ITB Speech: screenbuffers module loaded")
+	else
+		LOGF("ITB Speech: screenbuffers module FAILED to load: %s", tostring(errSbu))
+	end
+
+	LOG("ITB Speech: loading successful (2.17.0)")
 end
 
 return speechMod
