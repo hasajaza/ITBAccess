@@ -1,0 +1,25 @@
+#include "version.h"
+#include <windows.h>
+1 VERSIONINFO
+FILEVERSION ITB_HELPER_NUMBERS
+PRODUCTVERSION ITB_HELPER_NUMBERS
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_DLL
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "ITB Access helper: speech and interface reading for Into the Breach"
+      VALUE "FileVersion", ITB_HELPER_VERSION
+      VALUE "InternalName", "itb_access"
+      VALUE "OriginalFilename", "itb_access.dll"
+      VALUE "ProductName", "ITB Access"
+      VALUE "ProductVersion", ITB_HELPER_VERSION
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 0x4B0
+  END
+END

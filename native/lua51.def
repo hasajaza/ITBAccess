@@ -1,0 +1,20 @@
+LIBRARY "lua5.1.dll"
+EXPORTS
+lua_gettop
+lua_settop
+lua_type
+lua_toboolean
+lua_tonumber
+lua_pushnil
+lua_pushboolean
+lua_pushnumber
+lua_pushinteger
+lua_pushstring
+lua_pushlstring
+lua_pushcclosure
+lua_createtable
+lua_setfield
+lua_rawseti
+luaL_checklstring
+luaL_checknumber
+luaL_checkinteger

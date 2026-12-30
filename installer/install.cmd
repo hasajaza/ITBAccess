@@ -1,13 +1,6 @@
 @echo off
-rem ITB Access - one-step installer.
-rem
-rem Press this file. It installs the Into the Breach Mod Loader, the ITB
-rem Access Speech mod and NVDA controller client, and says what it is
-rem doing aloud as it goes.
-rem
-rem The game folder is found by itself. To skip the search, give it:
-rem     install.cmd "D:\Games\Into the Breach"
-
-title Into the Breach accessibility installer
-cd /d "%~dp0"
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0install.ps1" %*
+rem Starts install.ps1 in the 32-bit PowerShell of Windows, see installer\common.ps1.
+title ITB Access
+set "SHELL32=%SystemRoot%\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
+if not exist "%SHELL32%" set "SHELL32=powershell.exe"
+"%SHELL32%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0installer\install.ps1" %*
