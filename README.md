@@ -36,7 +36,7 @@ The old version is still here, in the branch version-2: https://github.com/hasaj
 
 - Windows, and Into the Breach 1.2.93 from Steam. With any other version of the game the mod says so and leaves the game alone.
 - JAWS or NVDA. Nothing has to be set up in them. When neither runs, the Windows voice speaks.
-- ITB-ModLoader. If the game has none, the installer puts version 2.9.6 in, which is part of the download. If you have 2.9.2 or newer, it is left as it is.
+- ITB-ModLoader 2.9.7. It is part of the download, and the installer puts it in when the game has no mod loader or an older one. A newer one is left as it is.
 
 ## Install
 

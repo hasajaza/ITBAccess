@@ -22,4 +22,4 @@ New for the player:
 - Everything that was on Ctrl in version 2 is on Alt now, for example Alt with an arrow to go four tiles.
 - When a profile is deleted, its folder is removed as well. Before, the mod loader or OneDrive could keep the folder, and the profile was listed again at the next start.
 
-The installer sets version 2 aside, and remove.cmd brings it back.
+The installer sets version 2 aside, and remove.cmd brings it back. It also puts in ITB-ModLoader 2.9.7 when the game has no mod loader or an older one.

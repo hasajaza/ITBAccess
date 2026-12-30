@@ -12,7 +12,9 @@ $ModId = 'ITB_Access'
 $OldModId = 'ITB_Speech'
 $AsideName = 'ITB Access - set aside'
 $SteamAppId = 590380
-$LoaderArchive = 'ITB-ModLoader-2.9.6.zip'
+$LoaderVersion = '2.9.7'
+$LoaderArchive = "ITB-ModLoader-$LoaderVersion.zip"
+$LoaderMark = @('scripts', 'mod_loader', 'modapi', 'init.lua')
 
 # Paths are built from parts, so that the scripts can be tested on a
 # computer without Windows.
@@ -204,18 +206,31 @@ function Test-CanWrite([string]$Folder) {
     } catch { return $false }
 }
 
-# Unpacks the mod loader into the game folder, as its own instructions say.
-# The files beside Breach.exe come last: they tell whether the loader is
-# there, so an attempt that was broken off is made good by the next one.
+# The version of the mod loader in the game folder: $null when there is no
+# complete loader, an empty text when its version cannot be read.
+function Get-LoaderVersion([string]$Game) {
+    $mark = Join-Parts $Game $LoaderMark
+    if (-not (Test-Path -LiteralPath (Join-Path $Game 'lua5.1-original.dll'))) { return $null }
+    if (-not (Test-Path -LiteralPath $mark)) { return $null }
+    $found = [regex]::Match([System.IO.File]::ReadAllText($mark), 'self\.version\s*=\s*"(\d+(\.\d+){1,3})"')
+    if ($found.Success) { return $found.Groups[1].Value }
+    return ''
+}
+
+# Unpacks the mod loader into the game folder, over an older one if there is
+# one, as its own instructions say. The file with its version comes last, so
+# an attempt that was broken off is made good by the next one.
 function Expand-Loader([string]$Archive, [string]$Game) {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)
     try {
         $files = @($zip.Entries | Where-Object { -not $_.FullName.Replace('\', '/').EndsWith('/') })
-        $inside = @($files | Where-Object { $_.FullName.Replace('\', '/').Contains('/') })
-        $beside = @($files | Where-Object { -not $_.FullName.Replace('\', '/').Contains('/') })
-        foreach ($entry in ($inside + $beside)) {
+        $last = $LoaderMark -join '/'
+        $mark = @($files | Where-Object { $_.FullName.Replace('\', '/') -eq $last })
+        $others = @($files | Where-Object { $_.FullName.Replace('\', '/') -ne $last })
+        if ($mark.Count -ne 1) { throw 'The archive of the mod loader is not complete.' }
+        foreach ($entry in ($others + $mark)) {
             $target = Join-Parts $Game $entry.FullName.Replace('\', '/').Split('/')
             $folder = Split-Path -Parent $target
             if (-not (Test-Path -LiteralPath $folder)) { [void](New-Item -ItemType Directory -Path $folder) }

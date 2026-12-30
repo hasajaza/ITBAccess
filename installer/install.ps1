@@ -1,7 +1,7 @@
 # ITB Access - puts the mod into the game. Start install.cmd instead.
 #
 #   1. finds the game
-#   2. installs ITB-ModLoader, if the game has none
+#   2. installs ITB-ModLoader, if the game has none or an older one
 #   3. copies the mod to mods\ITB_Access
 #   4. sets version 2 aside, if it is there, because both would speak
 #   5. corrects one setting without which the loader loads no mods
@@ -27,23 +27,25 @@ $game = Find-Game $GameFolder
 Show "Game folder: $game"
 if (Test-GameRunning) { Stop-With 'Into the Breach is running. Close the game first, then start install.cmd again.' }
 
-$loaderHere = (Test-Path -LiteralPath (Join-Path $game 'lua5.1-original.dll')) -and
-    (Test-Path -LiteralPath (Join-Parts $game @('scripts', 'mod_loader')))
+$loader = Get-LoaderVersion $game
+$loaderNew = $null -eq $loader
+$loaderOld = $loader -and ([version]$loader -lt [version]$LoaderVersion)
 $archive = Join-Path $Here $LoaderArchive
-if (-not $loaderHere -and -not (Test-Path -LiteralPath $archive)) {
-    Stop-With "The game has no mod loader, and the file $LoaderArchive is not in the folder installer. Unpack the whole archive first, then start install.cmd in the unpacked folder."
+if (($loaderNew -or $loaderOld) -and -not (Test-Path -LiteralPath $archive)) {
+    Stop-With "The mod loader $LoaderVersion is needed, and the file $LoaderArchive is not in the folder installer. Unpack the whole archive first, then start install.cmd in the unpacked folder."
 }
 if (-not (Test-CanWrite $game)) { Restart-AsAdministrator $MyInvocation.MyCommand.Path $game }
 
 # ------------------------------------------------------- the mod loader
 
-if ($loaderHere) {
-    Show 'The mod loader is already there.'
-} else {
-    Say 'The game has no mod loader yet. It is being installed.'
+if ($loaderNew -or $loaderOld) {
+    if ($loaderOld) { Say "The mod loader $loader is being updated to $LoaderVersion." }
+    else { Say 'The game has no mod loader yet. It is being installed.' }
     try { Expand-Loader $archive $game }
-    catch { Stop-With "The mod loader could not be installed. $($_.Exception.Message)" }
-    Show 'The mod loader is in place.'
+    catch { Stop-With "The mod loader could not be installed. $($_.Exception.Message) Start install.cmd again to repeat it." }
+    Show "The mod loader $LoaderVersion is in place."
+} else {
+    Show "The mod loader $loader is already there."
 }
 
 # -------------------------------------------------------------- the mod
@@ -131,12 +133,13 @@ if ($switchedOn) { Show 'The mod was switched off in the list of the mod loader.
 $keys = Set-JawsKeys
 
 $text = 'ITB Access 3 is installed.'
-if (-not $loaderHere) { $text = 'The mod loader and ITB Access 3 are installed.' }
+if ($loaderNew) { $text = 'The mod loader and ITB Access 3 are installed.' }
+if ($loaderOld) { $text += " The mod loader was updated from $loader to $LoaderVersion." }
 if ($setAside) { $text += ' Version 2 is set aside, remove.cmd brings it back.' }
 if ($switchedOn) { $text += ' It was switched off in the mod loader and is on again.' }
 if ($keys -gt 0) { $text += ' Restart JAWS once, so that it reads its new key file.' }
 $text += ' Now start the game. After about half a minute you hear: ITB Access 3.'
-if (-not $loaderHere) { $text += ' The first start may show a box named Restart Required. Press Enter on OK, QUIT, and start the game again. If you hear nothing after two minutes, close the game with Alt F4 and start it again.' }
+if ($loaderNew) { $text += ' The first start may show a box named Restart Required. Press Enter on OK, QUIT, and start the game again. If you hear nothing after two minutes, close the game with Alt F4 and start it again.' }
 Say $text
 Show "Spoken through: $(Get-SpeechEngine)"
 Wait-Key
