@@ -1,5 +1,8 @@
 # ITB Access
 
+This branch keeps the old version 2. It is no longer developed. The present
+version is on the main page: https://github.com/hasajaza/ITBAccess
+
 A screen-reader accessibility mod for **Into the Breach**, built on the Into
 the Breach Mod Loader. It speaks the board, the menus and every screen the
 game draws, and gives a keyboard interface for playing the whole game
@@ -10,7 +13,7 @@ For Into the Breach 1.2.93 on Windows, with the Into the Breach Mod Loader
 
 ## Installing
 
-Download **[ITB_Access_Installer-2.17.0.zip](https://github.com/hasajaza/ITBAccess/raw/main/ITB_Access_Installer-2.17.0.zip)**,
+Download **[ITB_Access_Installer-2.17.0.zip](https://github.com/hasajaza/ITBAccess/raw/version-2/ITB_Access_Installer-2.17.0.zip)**,
 unzip it anywhere, and press `install.cmd`. It finds
 your copy of the game by asking Steam where its libraries are, installs the
 Mod Loader, this mod and NVDA's controller client, and says out loud what it
