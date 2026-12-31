@@ -46,6 +46,7 @@ The addresses and object layouts the library uses are in native/game_1_2_93.h. T
 - battletexts: the words for all this.
 - talk: what leaders and pilots say, once, and in a reading list.
 - toggles: the two keys of the game that work everywhere, for the sound and for the whole screen. It says what is on after a press, read from the settings of the game.
+- console: the console for developers, which takes all keys. It says when it opens, and Escape closes it. The mod loader counts the presses of its key and can go wrong, so the module gives it the state of the game in place of its own.
 - popups: notices of achievements, and the page the game shows after an error of its own or of a mod.
 - screens: finds the screen in front and says a new screen, a new focus, a changed state and new text, each once. A screen can wait with its first words while something is about to come in front of it, as the maps do before a tip or an explanation of the game.
 - review: the reading lists.

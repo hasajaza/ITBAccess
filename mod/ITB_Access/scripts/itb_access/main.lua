@@ -5,7 +5,7 @@ local A = ...
 
 for _, name in ipairs({
 	"util", "strings", "log", "config", "native", "game", "speech", "keys", "pad", "mouse", "walk", "scene",
-	"loaderview", "list", "review", "screens", "info", "toggles", "settings", "selftest", "campaign", "talk", "popups", "tiles",
+	"loaderview", "list", "review", "screens", "info", "toggles", "console", "settings", "selftest", "campaign", "talk", "popups", "tiles",
 	"workshop",
 	"battletexts", "board", "tell", "threats", "aim", "narrator",
 	"maps", "screens/window", "screens/entries", "screens/mainmenu", "screens/loader", "screens/names", "screens/profiles",
@@ -57,6 +57,7 @@ function A.frame()
 		A.walk.tick()
 		A.info.tick()
 		A.toggles.tick()
+		A.console.tick()
 		A.selftest.tick()
 		A.names.tick()
 		A.profiles.tick()
@@ -95,6 +96,7 @@ function A.start()
 	A.speech.start()
 	A.keys.rebuild()
 	A.loaderview.start()
+	A.console.start()
 
 	local subscriptions = {}
 	local function on(event, f)
@@ -123,6 +125,7 @@ function A.start()
 	function A.stop()
 		for _, subscription in ipairs(subscriptions) do subscription:unsubscribe() end
 		A.loaderview.stop()
+		A.console.stop()
 		A.pad.let_go_all()
 		A.flush_log()
 	end

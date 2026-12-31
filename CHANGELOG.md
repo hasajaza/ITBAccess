@@ -1,5 +1,10 @@
 # Changes
 
+## 3.0.0-beta2
+
+- The game and the mod loader have a console for developers. The key left of 1, right below Escape, opens it, and from then on it takes every key: no mech could be chosen, the turn could not be ended, F1 and F6 were dead, and the mod did not say why. Now the mod says when the console opens and closes, a key pressed meanwhile tells it again, and Escape closes it.
+- After Shift with Enter in that console the mod loader believed it to be closed while the game still had it open. Now the mod and the loader both go by the game.
+
 ## 3.0.0-beta1
 
 The first public version of ITB Access 3, written anew.

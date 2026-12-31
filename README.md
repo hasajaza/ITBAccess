@@ -10,7 +10,7 @@ This is a public beta. A whole campaign has been played with it, but on few comp
 
 ## Download
 
-Get ITB_Access-3.0.0-beta1.zip from https://github.com/hasajaza/ITBAccess/releases
+Get ITB_Access-3.0.0-beta2.zip from https://github.com/hasajaza/ITBAccess/releases
 
 ## What it can do
 
@@ -93,6 +93,7 @@ F7 says the size in which the game draws its picture. It can be smaller than the
 
 - You hear nothing at all: press Alt+F3. It switches to the next speech program and says its name. If that stays silent too, the loader has probably not loaded the mod. The very first start after installing the mod loader may load no mods; close the game and start it again. If it stays silent, close the game and start install.cmd once more: the mod may have been unticked under Mod Content, Configure Mods, and this ticks it again.
 - The game does not start while JAWS is running: close JAWS, start the game, wait half a minute and start JAWS again. The mod finds it within three seconds. This was seen with version 2 and has not been seen with version 3. If it happens to you, check_start.cmd starts the game, watches it and writes the report "start check report.txt". Please send it.
+- No key works any more, and only Alt+F4 seems to be left: most likely the console for developers is open. The key left of 1, right below Escape, opens it, and it takes every key. The mod says so when it opens, and Escape closes it. In 3.0.0-beta1 the mod did not say it; there, press the same key once more.
 - A box named Restart Required appears: the mod reads it. Press Enter on its first button, OK, QUIT, and start the game again.
 - Notepad opens with a message from ITB Access: a file of the mod is missing. A virus scanner may have removed it. Install the mod again.
 - The first start after an installation takes longer: once the mod needed nine seconds before its first words, and only one or two at the other starts. The cause is probably that Windows checks the new files.

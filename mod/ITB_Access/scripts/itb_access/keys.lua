@@ -164,6 +164,7 @@ end
 -- ---------------------------------------------------------- key presses
 
 local held, consumed, pressed = {}, {}, {}
+local closing = {}            -- the key that has closed the console, until it is let go
 local HOLD_GAP = 1.2          -- seconds after which a press counts as new
 local QUICK = 0.35            -- screen readers may let go of a held key each time
 
@@ -231,7 +232,7 @@ function K.press(code)
 	local now = A.now()
 	if MODIFIERS[code] then
 		-- one of them alone can be a key of the game, as Left Shift is
-		if not down[code] then
+		if not down[code] and not A.console.is_open() then
 			K.last_code, K.last_code_at = code, now
 			write_down(code)
 		end
@@ -243,11 +244,17 @@ function K.press(code)
 	-- again: the key is held down and repeats itself
 	K.again = again or now - (pressed[code] or -100) < QUICK
 	pressed[code] = now
+	if not again then closing[code] = nil end
+	if closing[code] then return true end
+	if A.console.is_open() then
+		local taken = A.console.key(code, again)
+		consumed[code], closing[code] = taken or nil, taken or nil
+		return taken
+	end
 	if not again then
 		K.last_code, K.last_code_at = code, now
 		write_down(code)
 	end
-	if sdlext.isConsoleOpen() then return false end
 
 	-- the game waits for one of its own keys to be chosen
 	if A.hotkeys.waiting() then

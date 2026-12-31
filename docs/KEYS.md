@@ -178,6 +178,16 @@ A tip of the game that has to be closed stands above the board. The arrows read 
 
 The left Ctrl key is a key of the game in a battle: it lets go of the mech you have chosen. To silence your screen reader without that, use the right Ctrl key or F3.
 
+## The console for developers
+
+The game and the mod loader have a console in which developers type commands. The key left of 1, right below Escape, opens it and closes it again; on some keyboards another key does so, or none. While it is open it takes all keys, and nothing else can be done in the game.
+
+- The mod says when it opens and when it closes
+- F1 to F12, or any key after a pause: says that the console is open
+- Escape: closes the console
+
+What stands in the console is not read.
+
 ## The settings of the mod
 
 F5 opens them on every screen, also in a battle. Up and down arrow go through them, a letter goes to the next one that begins with it, Enter or left and right arrow change one, Escape closes the list. They are kept for the next start.

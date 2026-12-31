@@ -12,6 +12,8 @@
 #include <string.h>
 
 /* event numbers and layout of SDL 2 */
+#define SDL_KEYDOWN              0x300
+#define SDL_KEYUP                0x301
 #define SDL_MOUSEMOTION          0x400
 #define SDL_MOUSEBUTTONDOWN      0x401
 #define SDL_MOUSEBUTTONUP        0x402
@@ -56,6 +58,19 @@ static int l_axis(lua_State *L)
 	put32(event, SDL_CONTROLLERAXISMOTION);
 	event[12] = (uint8_t)luaL_checkinteger(L, 1);
 	memcpy(event + 16, &value, 2);
+	lua_pushboolean(L, send(event));
+	return 1;
+}
+
+/* key(code, down): a key of the keyboard by its SDL code. The place of the
+ * key is not filled in, as the game and the mod loader look at the code. */
+static int l_key(lua_State *L)
+{
+	uint8_t event[64] = { 0 };
+	int down = lua_toboolean(L, 2);
+	put32(event, down ? SDL_KEYDOWN : SDL_KEYUP);
+	event[12] = (uint8_t)down;
+	put32(event + 20, (int32_t)luaL_checknumber(L, 1));
 	lua_pushboolean(L, send(event));
 	return 1;
 }
@@ -313,6 +328,7 @@ void input_register(lua_State *L)
 {
 	itb_register(L, "button", l_button);
 	itb_register(L, "axis", l_axis);
+	itb_register(L, "key", l_key);
 	itb_register(L, "mouse", l_mouse);
 	itb_register(L, "window_point", l_window_point);
 	itb_register(L, "mode", l_mode);

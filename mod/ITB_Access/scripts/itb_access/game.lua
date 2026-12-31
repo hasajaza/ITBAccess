@@ -49,6 +49,16 @@ function G.typing()
 	return (get("d", TEXT_FIELD) or 0) > 0
 end
 
+-- True while the console for developers takes the keys, nil when not known.
+local CONSOLE = 0x8b9c7d
+
+function G.console_open()
+	local open = nil
+	if A.native.reading then open = get("b", CONSOLE) end
+	if open == nil then return nil end
+	return open ~= 0
+end
+
 -- The running campaign, nil in the main menu.
 local CAMPAIGN = 0x10                        -- in the game's object
 
