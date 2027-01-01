@@ -40,6 +40,10 @@ global("silence", "F3", "act_silence", function() A.speech.stop() end)
 global("next_engine", "Alt+F3", "act_next_engine", function() A.settings.next_engine() end)
 global("settings", "F5", "act_settings", function() A.settings.open() end)
 global("keys", "F6", "act_keys", function() C.open_key_list() end)
+for i, number in ipairs(A.stock.numbers) do
+	define { id = "stock_" .. number.id, key = "Alt+" .. i, text = "act_stock_" .. number.id, layer = "global",
+		listed = A.stock.running, run = function() A.stock.tell(number) end }
+end
 global("selftest", "F7", "act_selftest", function() A.selftest.run() end)
 global("dump", "Alt+F7", "act_dump", function() A.selftest.dump() end)
 
@@ -248,6 +252,8 @@ function C.key_list()
 				-- it only says here that there is nothing to do
 			elseif own[def.id] and not told[def.id] then
 				add(K.speakable(def.now.text), A.text(own[def.id]))
+			elseif def.listed and not def.listed() then
+				-- it works here, but has nothing to tell
 			elseif def.text and not told[def.id] and not UNNAMED[def.id] then
 				local plain = not has_slider(context and context.view) and LINES[def.id]
 				add(K.speakable(def.now.text), plain and A.text(plain) or C.describe(def))

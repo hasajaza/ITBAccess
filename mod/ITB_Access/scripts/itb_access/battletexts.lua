@@ -99,8 +99,9 @@ local words = {
 	threat_not = "Not attacking: %s",
 	vek_attacking = "The Vek are attacking now", vek_moving = "Not complete yet, the Vek are still moving",
 	threat_signs = "%s: %s", threat_signs_deadly = "%s, deadly: %s",
-	emerge_one = "1 Vek will emerge, at %s", emerge_many = "%d Vek will emerge, at %s", emerge_none = "No Vek will emerge",
+	emerge_one = "1 Vek will emerge, at %2$s", emerge = "%d Vek will emerge, at %s", emerge_none = "No Vek will emerge",
 	emerge_blocked = "%s, blocked by %s",
+	sign_nobody = "nobody on %s", order_nothing = "Nothing happens after your turn", none_attacked = "No tile will be hit after your turn",
 	order = "Order: %s", order_one = "%d %s", order_range = "%d to %d %s",
 
 	-- the shown shot
@@ -144,6 +145,7 @@ local words = {
 	reset_possible = "The turn can be reset %d times", reset_possible_one = "The turn can be reset once",
 	not_your_turn = "Not your turn.",
 	nothing_selected = "Nothing selected.",
+	none_active = "None of your units can do anything more in this turn.", weapon_is_ready = "Ready: %s",
 	none_selected = "No unit of yours is selected. %s select your mechs.",
 	selected = "%s selected at %s", selected_already = "%s is selected already",
 	stays_selected = "%s stays selected. %s lets go of it.",
@@ -257,6 +259,9 @@ local words = {
 	act_battle_environment = "what the surroundings will do",
 	act_battle_next_special = "next special tile, such as a belt or a teleporter",
 	act_battle_next_marked = "next marked tile",
+	act_battle_next_attacked = "next tile that will be hit after your turn",
+	act_battle_active = "which of your units can still do something",
+	act_battle_selected = "the selected mech, without moving the cursor",
 }
 
 for id, text in pairs(words) do A.words[id] = text end

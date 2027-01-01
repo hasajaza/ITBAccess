@@ -51,6 +51,7 @@ end
 local MAP = 0x04                             -- in the campaign's object
 local PANEL = 0x5624                         -- the mechs and what an island offers at its end
 local WORKSHOP = 0x5674                      -- the window in which mechs are upgraded
+local GRID = 0xc03c                          -- the power grid
 
 --[[
 	Where the campaign stands now. Asked by several screens in every frame, so
@@ -78,7 +79,7 @@ function C.map()
 		island = peek("d", m, 0x5238) or -1, over = peek("d", m, 0x5324) or -1,
 		opened = pointer(m, 0x5240), hovered = pointer(m, 0x5244),
 		finished = flag(panel, 0x5d5e), reward = flag(panel, 0x5d5c),
-		battle = pointer(campaign, 0xc204),
+		battle = pointer(campaign, 0xc204), grid = campaign + GRID,
 	}
 	return kept.map
 end
@@ -87,9 +88,18 @@ end
 local owned = once(function(campaign)
 	return {
 		reputation = peek("d", campaign, 0x848c), cores = peek("d", campaign, 0x8490),
-		power = peek("d", campaign, 0xc040), most_power = peek("d", campaign, 0xc044),
+		power = peek("d", campaign, GRID + 4), most_power = peek("d", campaign, GRID + 8),
 	}
 end)
+
+-- A power grid, that of the campaign or of a battle. The defense, in percent,
+-- is the sum the game works out each time it draws it.
+function C.grid(at)
+	local power, most = peek("d", at, 4), peek("d", at, 8)
+	local a, b, c = peek("d", at, 0xe0), peek("d", at, 0xec), peek("d", at, 0x138)
+	if not (power and most and a and b and c) then return nil end
+	return { power = power, most = most, defense = a + b + c }
+end
 
 function C.resources(map) return owned(map.campaign) end
 

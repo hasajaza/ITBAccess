@@ -8,7 +8,7 @@
 local mod = {
 	id = "itb_access",
 	name = "ITB Access",
-	version = "3.0.0-beta2",
+	version = "3.0.0-beta3",
 	modApiVersion = "2.9.2",
 	gameVersion = "1.2.88",
 	description = "Reads the game aloud through JAWS or NVDA and makes it playable with the keyboard.",

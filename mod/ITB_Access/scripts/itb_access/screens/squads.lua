@@ -44,7 +44,7 @@ local function squad_text(view, control, choice)
 			out[1] = table.remove(words, 1) or out[1]
 		end
 		out[#out + 1] = A.text("locked")
-		if price then out[#out + 1] = A.text(price == "1" and "coins_one" or "coins", price) end
+		if price then out[#out + 1] = A.count("coins", price) end
 		local locked = A.game_text("Hangar_Locked")
 		for _, word in ipairs(words) do
 			if word ~= locked and word ~= out[1] then out[#out + 1] = word end
@@ -115,7 +115,7 @@ A.window.define {
 			end
 			if not in_frame and text ~= "" then
 				if #out == 0 and text:match("^%-?%d+$") then
-					out[1] = A.text(text == "1" and "coins_one" or "coins", text)
+					out[1] = A.count("coins", text)
 				elseif out[#out] and out[#out]:match("^%d+%s*/%s*%d+$") then
 					out[#out] = text .. ": " .. out[#out]       -- the number stands above its name
 				else
@@ -130,7 +130,7 @@ A.window.define {
 		for _, t in ipairs(view.texts) do
 			local text = A.clean(t.s)
 			if text:match("^%-?%d+$") then
-				out[2] = A.text(text == "1" and "coins_one" or "coins", text)
+				out[2] = A.count("coins", text)
 				break
 			end
 		end

@@ -28,7 +28,8 @@ local function by_portrait(view)
 	for _, p in ipairs(A.native.pictures(view.index)) do
 		local kind, name = tostring(p.name):match("portraits/(%a+)/(.+)%.png$")
 		if kind == "ceo" then return C.ceo_by_picture(name .. ".png") end
-		if kind == "pilots" and G.pilot_type(name) then return G.pilot_type(name).name end
+		-- "back_1" is the picture behind a pilot
+		if kind == "pilots" and not name:find("^back_") then return G.pilot_type(name).name end
 	end
 	return nil
 end

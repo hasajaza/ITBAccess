@@ -89,7 +89,7 @@ end
 
 local function with_position(text, i, n)
 	if A.config.positions and i and n and n > 1 then
-		return text .. (text:find("[%.!%?]$") and " " or ", ") .. A.text("position", i, n)
+		return text .. (A.has_stop(text, true) and " " or ", ") .. A.text("position", i, n)
 	end
 	return text
 end

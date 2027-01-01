@@ -209,6 +209,15 @@ local function find_title(view)
 	end
 end
 
+--[[
+	The fonts are told apart by their numbers. In Polish, Russian and Swedish
+	the game has others for 30 to 59, for the signs of these languages, and
+	their numbers are higher by 30.
+--]]
+local function usual_font(number)
+	return number >= 60 and number < 90 and number - 30 or number
+end
+
 local function build_views(scene)
 	local views = { [0] = new_view(0, { class = "", object = 0, open = false, parent = 0 }) }
 	for i, w in ipairs(scene.windows) do views[i] = new_view(i, w) end
@@ -230,6 +239,7 @@ local function build_views(scene)
 		local view = views[t.window]
 		local c = scene.controls[t.control]
 		t.number = number
+		t.size = usual_font(t.size)
 		if view and not (c and c.again) then
 			if t.role == "hint" then
 				view.hints[#view.hints + 1] = t

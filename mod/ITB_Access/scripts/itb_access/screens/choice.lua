@@ -41,7 +41,7 @@ local function entries(context)
 	for i, text in ipairs(answers) do
 		local closed = states[i] and A.game.peek("d", states[i], 0) == CLOSED
 		out[i] = {
-			id = "answer" .. i, text = closed and text .. ", " .. A.text("unavailable") or text,
+			id = "answer" .. i, text = closed and A.phrase(text) .. ", " .. A.text("unavailable") or text,
 			choose = function()
 				A.pad.press(BUTTONS[i])
 				A.screens.expect_answer(1)

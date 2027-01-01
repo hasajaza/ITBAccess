@@ -93,7 +93,7 @@ local function entries(view)
 		local added = G.campaign_added_squad()
 		for i, a in ipairs(G.squad_achievements(choice, added)) do
 			local lines = menu.examined == i - 1 and progress(view, a) or {}
-			local text = a.title .. ", " .. A.text(a.won and "won" or "not_won") .. ". " .. A.clean(a.about)
+			local text = A.join { a.title .. ", " .. A.text(a.won and "won" or "not_won"), a.about }
 			out[#out + 1] = { id = "achievement" .. i, examine = i - 1, title = A.clean(a.title), group = heading("squad"),
 				text = A.join { text, unpack(lines) }, state = A.join(lines) }
 		end

@@ -713,7 +713,7 @@ end
 function G.weapon_name(id)
 	local plain = id:gsub("_AB$", ""):gsub("_[AB]$", "")
 	local def = rawget(_G, plain)
-	return A.game_text(id .. "_Name") or A.game_text(plain .. "_Name") or type(def) == "table" and def.Name or id
+	return A.phrase(A.game_text(id .. "_Name") or A.game_text(plain .. "_Name") or type(def) == "table" and def.Name or id)
 end
 
 -- The words about a weapon in its box: what kind it is and what it does.

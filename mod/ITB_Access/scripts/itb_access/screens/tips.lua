@@ -39,17 +39,14 @@ local function key_for(action)
 	return index and A.game.hotkey(index) or A.actions.key_name(action)
 end
 
--- new is a function: most tips name no button, and then no key is looked up.
--- It gets the text before that place and returns the new words and, when
--- something before them has to change as well, that text.
-local function put_in_place(text, old, new)
+-- old and new as they are, without the meaning that % has for gsub
+local function replace(text, old, new)
+	local at = 1
 	local from, to = text:find(old, 1, true)
 	while from do
-		local before = text:sub(1, from - 1)
-		local words, changed = new(before)
-		before = (changed or before) .. words
-		text = before .. text:sub(to + 1)
-		from, to = text:find(old, #before + 1, true)
+		text = text:sub(1, from - 1) .. new .. text:sub(to + 1)
+		at = from + #new
+		from, to = text:find(old, at, true)
 	end
 	return text
 end
@@ -57,31 +54,27 @@ end
 --[[
 	The game shows its boxes with information for as long as a button is held:
 	"Hold down the LB Button to get more information". The key of the mod reads
-	them after one press.
+	them after one press. So each language has pairs, in A.words.tips: what the
+	game says around a button, %s, and what is said instead. The first one that
+	fits is taken. A pair without %s is for the stick.
 --]]
-local HOLD = { "[Hh]old down the $", "[Hh]old down $", "[Hh]old $" }
-
-local function key_words(before, key)
-	for _, words in ipairs(HOLD) do
-		local from = before:find(words)
-		if from then
-			local press, kept = A.text("press_key", key), before:sub(1, from - 1)
-			return before:sub(from, from) == "H" and A.capital(press) or press, kept
-		end
-	end
-	return A.text("key", key)            -- "Press the Space key"
-end
-
 function T.with_keys(text)
 	for _, entry in ipairs(LETTERS) do
 		for i = 2, #entry do
 			local button = A.game_text("Button_Gamepad_Name", entry[i])
-			if button then
-				text = put_in_place(text, button, function(before) return key_words(before, key_for(entry[1])) end)
+			if button and text:find(button, 1, true) then
+				for _, pair in ipairs(A.words.tips) do
+					if pair[1]:find("%s", 1, true) then
+						text = replace(text, replace(pair[1], "%s", button), replace(pair[2], "%s", key_for(entry[1])))
+					end
+				end
 			end
 		end
 	end
-	return put_in_place(text, "[Left Stick]", function() return A.text("arrow_keys") end)
+	for _, pair in ipairs(A.words.tips) do
+		if not pair[1]:find("%s", 1, true) then text = replace(text, pair[1], pair[2]) end
+	end
+	return text
 end
 
 -- "here" in a tip of the battle is the tile that its arrow points to

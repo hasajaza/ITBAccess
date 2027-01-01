@@ -14,8 +14,14 @@ F6 lists the keys that work on the present screen, and closes the list again. F5
 - Alt+F3: speak through the next program
 - F5: ITB Access settings
 - F6: keys for this screen
+- Alt+1: your reputation
+- Alt+2: the reactor cores in stock
+- Alt+3: the defense of the grid
+- Alt+4: the power of the grid
 - F7: self test
 - Alt+F7: write this screen to the log file
+
+Alt with 1 to 4 tells one number at once, wherever you are in a campaign: on the maps, in a battle, in the store, in the upgrades and in the menu of the game. Use the digits above the letters, not those of the number pad. The cores are the ones in stock, not those already in a mech. Without a campaign these keys say that none is running. The combat simulation has a power grid of its own, which Alt+3 and Alt+4 tell there. In the test of a mech they tell the grid of your campaign.
 
 ## Menus and windows
 
@@ -123,7 +129,7 @@ Acting:
 - Alt+P: take command of the unit on this tile
 - J: end the mech test
 
-While a mech is chosen and has not walked yet, the game shows it on every tile in reach that the cursor comes to, and works out what the Vek would attack then. When that changes something, you hear it with the tile: "Then Firefly at H2 will attack H5, mountain, 1 damage", and on the next tile, if it is the same there, "Then the same attacks". T and E are about that move as well as long as the cursor stays there, and say so first: "If Combat Mech goes to F5". On a tile out of reach everything is as it is without the move.
+While a mech is chosen and has not walked yet, the game shows it on every tile in reach that the cursor comes to, and works out what the Vek would attack then. When that changes something, you hear it with the tile: "Then Firefly at H2 will attack H5, mountain, 1 damage", and on the next tile, if it is the same there, "Then the same attacks". T, E, Alt+A and Alt+E are about that move as well as long as the cursor stays there, and say so first: "If Combat Mech goes to F5". On a tile out of reach everything is as it is without the move.
 
 Page Down and Page Up go through the drop zone while you place your mechs, through the tiles in reach while a mech is chosen, and through the targets while a weapon is ready. When there is nothing to choose they read line by line.
 
@@ -136,12 +142,20 @@ Reading:
 - O: the mission and its objectives
 - B: what there is on the board
 - L: deployment, the mechs and the drop zone
+- Alt+W: which of your units can still do something
+- Alt+I: the selected mech, without moving the cursor
 - Alt+U: your squad with weapons and pilots
 - Alt+A: the order of what happens after your turn
 - Alt+E: what the surroundings will do
 - Alt+L: distance to the selected mech
 - Alt+R: read this row
 - Alt+C: read this column
+
+Alt+A goes step by step, each with the number the game gives it. Steps that do not come this time are left out. The order is always the same: units that burn, Vek in the smoke of a storm, what a Psion does, the surroundings, the attacks of the Vek, others such as a train or a rocket, and at last where Vek will emerge. For example: "1, Fire Damage: Artillery Mech at E4, 2 of 3. 2, Environment, High Tide: Combat Mech at D5; nobody on D6 and D7. 3, Scorpion at B2, 3 of 3, will attack B3, building, 1 damage. 4, Enemies Emerge: C3 and D3."
+
+Alt+E says with every mark who stands there: a mech, a Vek, another unit or a building. The tiles without anybody come last. "Flying" is added because water and holes do nothing to a unit that flies.
+
+Alt+V goes through the tiles in the order of the attacks and begins with the first in every turn. What a rocket or another unit that is no Vek will hit is among them.
 
 While a weapon is ready, I also reads what the game says about the weapon, with its damage and its upgrades.
 
@@ -157,6 +171,7 @@ Going to the next thing of a kind:
 - Alt+N: next object, such as a mine, a time pod or a train
 - Alt+T: time pod
 - Alt+F: next special tile, such as a belt or a teleporter
+- Alt+V: next tile that will be hit after your turn
 - Alt+G: next marked tile
 
 Reading lists:
@@ -200,6 +215,7 @@ F5 opens them on every screen, also in a battle. Up and down arrow go through th
 - Say positions in lists: such as "3 of 9"
 - Say what pilots and CEOs say: the texts stay in the reading lists in any case
 - Say key hints: which keys work, the first time a screen opens
+- Messages of the mod in the language of the game: on at first. Without it the messages of the mod are in English, whatever language the game has. The texts of the game are always in the language of the game
 - Change keys: goes through all functions of the mod. Enter on one of them, then the new key
 - Set all keys back
 

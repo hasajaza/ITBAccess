@@ -29,17 +29,19 @@ local function is_other(u) return not u.vek and not u.mech end
 
 -- ------------------------------------------------------- lists of units
 
--- "3: Scorpion at E4, 3 of 4, will attack E5, building, 1 damage"
+-- "3, Scorpion at E4, 3 of 4, will attack E5, building, 1 damage"
+local function attack_line(battle, a, kind)
+	local line = W.unit(a.unit, true)
+	-- under the ground a Vek keeps its number, but it does nothing there
+	if a.plan or B.inside(a.unit.x, a.unit.y) then line = line .. ", " .. H.attack_text(battle, a) end
+	return A.text("unit_order", a.number, kind and kind .. ": " .. line or line)
+end
+
 function F.vek_lines(battle)
 	local out = H.remarks(battle)
 	local before = #out
 	for _, a in ipairs(H.attacks(battle)) do
-		if is_vek(a.unit) then
-			local line = W.unit(a.unit, true)
-			-- under the ground a Vek keeps its number, but it does nothing there
-			if a.plan or B.inside(a.unit.x, a.unit.y) then line = line .. ", " .. H.attack_text(battle, a) end
-			out[#out + 1] = A.text("unit_order", a.number, line)
-		end
+		if is_vek(a.unit) then out[#out + 1] = attack_line(battle, a) end
 	end
 	-- the ones without a number, such as eggs that do nothing
 	for _, u in ipairs(living(battle, is_vek)) do
@@ -84,6 +86,26 @@ function F.squad_lines(battle)
 	return out
 end
 
+--[[
+	Alt+I: the unit that is selected, from wherever the cursor is: its place and
+	health, what it can still do, how far it goes, and its weapons by name. What
+	the game says about them can be read on its tile and in the reading lists.
+--]]
+function F.selected_lines(battle)
+	local unit = battle.selected
+	if not unit then return { A.text("none_selected", G.mech_keys()) } end
+	local out = { F.own_line(battle, unit) .. ", " .. W.move(unit) }
+	local row, off = W.weapon_row(unit)
+	for number, w in ipairs(row) do
+		local uses = W.uses(w.at)
+		out[#out + 1] = A.text("unit_weapon", number, w.name) .. (uses and ", " .. uses or "")
+	end
+	for _, w in ipairs(off) do out[#out + 1] = A.text("weapon_unpowered", w.name) end
+	local aim = S.current(battle)
+	if aim and not aim.moving then out[#out + 1] = A.text("weapon_is_ready", S.title(aim)) end
+	return out
+end
+
 -- -------------------------------------------------------- the mission
 
 local REWARDS = { [0] = "reward_reputation", "reward_power", "reward_core" }
@@ -97,7 +119,7 @@ function F.mission_lines(battle)
 		local line = o.text
 		if o.state == 1 then line = A.text("objective_failed", line)
 		elseif o.state == 2 then line = A.text("objective_done", line)
-		elseif o.worth > 0 and REWARDS[o.kind] then line = line .. ", " .. W.count(REWARDS[o.kind], o.worth) end
+		elseif o.worth > 0 and REWARDS[o.kind] then line = A.phrase(line) .. ", " .. W.count(REWARDS[o.kind], o.worth) end
 		out[#out + 1] = line
 	end
 	if battle.grid then out[#out + 1] = A.text("grid_power", battle.grid, battle.most_grid) end
@@ -126,17 +148,30 @@ end
 --[[
 	What the surroundings do in this mission: the marks on the board with what
 	the game says about them. When they have the name of the surroundings, what
-	it says about those comes first.
+	it says about those comes first. With people it also tells who stands there.
 --]]
-function F.environment_lines(battle, name, about)
+function F.environment_lines(battle, name, about, people)
 	local out = {}
 	for _, s in ipairs(H.signs(battle)) do
-		local words = { A.text(s.deadly and "threat_signs_deadly" or "threat_signs", s.name, T.names(s.tiles)) }
+		local places = people and H.sign_places(battle, s) or T.names(s.tiles)
+		local words = { A.text(s.deadly and "threat_signs_deadly" or "threat_signs", s.name, places) }
 		if about and same_name(name, s.name) then words[2] = about end
 		words[#words + 1] = s.about
 		out[#out + 1] = A.join(words)
 	end
 	return out
+end
+
+-- While a walk is shown, the mech counts as standing where it would go. That
+-- has to be said when it makes a difference here.
+local function walk_to_signs(battle)
+	local shown = S.shown(battle)
+	for _, tile in ipairs(shown and battle.tiles or {}) do
+		if tile.sign ~= "" and (tile.x == shown.x and tile.y == shown.y or tile.x == shown.unit.x and tile.y == shown.unit.y) then
+			return A.text("shown_at", W.name(shown.unit), T.name(shown.x, shown.y))
+		end
+	end
+	return nil
 end
 
 --[[
@@ -147,12 +182,78 @@ end
 function F.surroundings_lines(battle)
 	local name, about = A.campaign.environment(B.mission(battle))
 	if about == "" then about = nil end
-	local out = F.environment_lines(battle, name, about)
+	local out = F.environment_lines(battle, name, about, true)
 	if #out == 0 then out[1] = A.text("no_environment") end
-	for _, s in ipairs(H.signs(battle)) do
-		if same_name(name, s.name) then return out end
+	local known = false
+	for _, s in ipairs(H.signs(battle)) do known = known or same_name(name, s.name) end
+	if name and not known then table.insert(out, 1, about and name .. ": " .. about or name) end
+	local walk = walk_to_signs(battle)
+	if walk then table.insert(out, 1, walk) end
+	return out
+end
+
+-- ------------------------------------------ the order of what happens
+
+-- the gifts of a Psion that have a step of their own, as the game numbers them
+local TENTACLE, HEALING = { [8] = true }, { [4] = true, [7] = true }
+
+local function with_health(units)
+	local out = {}
+	for i, u in ipairs(units) do out[i] = W.unit_at(u) .. ", " .. W.health(u) end
+	return table.concat(out, "; ")
+end
+
+local function psions(battle, gift)
+	local out = {}
+	for _, u in ipairs(living(battle, function(u) return gift[u.leader] end)) do
+		out[#out + 1] = W.unit_at(u)
+		out[#out + 1] = W.passive_line(u)
 	end
-	if name then table.insert(out, 1, about and name .. ": " .. about or name) end
+	return A.join(out)
+end
+
+-- "Environment, High Tide: Combat Mech at D5", with the name of the
+-- surroundings in between when the marks go by another one
+local function signs_text(battle)
+	local name = A.campaign.environment(B.mission(battle))
+	local out, known = {}, false
+	for _, s in ipairs(H.signs(battle)) do
+		known = known or same_name(name, s.name)
+		out[#out + 1] = A.text(s.deadly and "threat_signs_deadly" or "threat_signs", s.name, H.sign_places(battle, s))
+	end
+	if #out == 0 then out[1] = A.text("no_environment") end
+	if name and not known then table.insert(out, 1, name) end
+	return (A.game_text("Order_Env") or "") .. ", " .. A.join(out)
+end
+
+--[[
+	Alt+A: everything that happens after the player's turn, one step after the
+	other, with the numbers of the game: who burns, who stands in the smoke of a
+	storm, what the Psions do, the surroundings, each attack, those of others
+	than the Vek with the word of the game for them, and where more Vek come up.
+--]]
+function F.order_lines(battle)
+	if battle.test then return { A.text("threat_none") } end
+	local o, out, number = B.order(battle), H.remarks(battle), 0
+	local before = #out
+	local function step(id, what)
+		number = number + 1
+		local name = id and A.game_text(id) or id
+		out[#out + 1] = A.text("unit_order", number, name and what ~= "" and name .. ": " .. what or name or what)
+	end
+	if (o.fire or 0) > 0 then step("Order_Fire", with_health(living(battle, function(u) return u.burning end))) end
+	if (o.smoke or 0) ~= 0 and H.storm_smoke() then
+		step("Order_Smoke", with_health(living(battle, function(u) return u.vek and B.tile(battle, u.x, u.y).smoke end)))
+	end
+	if (o.tentacle or 0) > 0 then step("Order_Tentacle", psions(battle, TENTACLE)) end
+	if (o.psion or 0) ~= 0 or (o.healing or 0) ~= 0 then step("Order_Psion", psions(battle, HEALING)) end
+	if (o.signs or 0) > 0 then step(nil, signs_text(battle)) end
+	for _, a in ipairs(H.attacks(battle)) do
+		out[#out + 1] = attack_line(battle, a, not is_vek(a.unit) and (A.game_text("Order_NPC") or "") or nil)
+		number = a.number
+	end
+	if (o.arrivals or 0) ~= 0 then step("Order_Emerge", H.arrival_places(battle)) end
+	if #out == before then out[#out + 1] = A.text("order_nothing") end
 	return out
 end
 
@@ -272,6 +373,17 @@ local PLACES = {
 				or t.ground ~= "" and t.terrain ~= B.WATER and t.terrain ~= B.CHASM and T.ground_name(t) ~= nil
 		end)
 	end,
+	-- what will be hit after the turn, in the order of the attacks
+	attacked = function(battle)
+		local out, had = {}, {}
+		for _, a in ipairs(H.attacks(battle)) do
+			for _, hit in ipairs(a.targets) do
+				local key = hit.x * B.SIDE + hit.y
+				if not had[key] then out[#out + 1], had[key] = { x = hit.x, y = hit.y }, true end
+			end
+		end
+		return out
+	end,
 	marked = function(battle)
 		return tiles_where(battle, function(t) return t.sign ~= "" end)
 	end,
@@ -318,14 +430,28 @@ end
 	"You still have units that can act." The game shows which ones as small
 	pictures below its question. They are chosen here by the same rules.
 --]]
-local function active_units()
-	local battle, out = B.now(), {}
+local function still_active(battle, placed)
+	local out = {}
 	for _, u in ipairs(battle and battle.units or {}) do
 		if u.team == B.PLAYER and not u.neutral and u.health > 0 and B.inside(u.x, u.y) then
 			local moves, acts = W.abilities(u)
-			if moves or acts then out[#out + 1] = W.called(battle, u) .. ", " .. W.readiness(battle, u) end
+			if moves or acts then
+				out[#out + 1] = (placed and W.unit_at(u) or W.called(battle, u)) .. ", " .. (W.readiness(battle, u) or "")
+			end
 		end
 	end
+	return out
+end
+
+-- Alt+W: the same at any time in the turn, with their places.
+function F.active_lines(battle)
+	local out = still_active(battle, true)
+	if #out == 0 then out[1] = A.text("none_active") end
+	return out
+end
+
+local function active_units()
+	local out = still_active(B.now())
 	if #out == 0 then return nil end
 	return A.clean(A.game_text("Active_Units") or "") .. " " .. table.concat(out, "; ")
 end

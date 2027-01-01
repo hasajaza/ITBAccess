@@ -39,12 +39,6 @@ local names = {}
 for name, code in pairs(codes) do names[code] = name end
 K.codes, K.names = codes, names
 
--- how the names are spoken
-local spoken = {
-	PageUp = "Page Up", PageDown = "Page Down", Up = "Up arrow", Down = "Down arrow",
-	Left = "Left arrow", Right = "Right arrow", LeftBracket = "Left bracket", RightBracket = "Right bracket",
-}
-
 -- keys the mod must not offer: Windows, Steam, screen readers, the game
 local forbidden = {
 	F8 = true, F9 = true, F11 = true, F12 = true, Insert = true, Escape = true, Backquote = true,
@@ -71,7 +65,7 @@ end
 function K.speakable(text)
 	if not text then return A.text("key_none") end
 	local out = {}
-	for part in text:gmatch("[^%+]+") do out[#out + 1] = spoken[part] or part end
+	for part in text:gmatch("[^%+]+") do out[#out + 1] = A.words["key_" .. part] or part end
 	return table.concat(out, " ")
 end
 

@@ -345,8 +345,16 @@ local AT_CURSOR, ELSEWHERE, GROUND, COST = 1, 2, 3, 4
 -- "Hornet pushed to C2", but "Hornet, the shield takes it"
 local APART = { "does_flip", "vain_flip", "shot_shield", "shot_ice" }
 
+-- about the ground and not about who stands there
+local function of_the_ground(words)
+	if words == A.text("does_crack") or words == A.text("vain_crack") then return true end
+	local before, after = A.text("does_ground"):match("^(.-)%%[%d%$]*s(.*)$")
+	return before ~= nil and #words > #before + #after and words:sub(1, #before) == before
+		and (after == "" or words:sub(-#after) == after)
+end
+
 local function about_it(name, words, fate)
-	local apart = words[1] == fate or words[1]:find("^ground ") ~= nil
+	local apart = words[1] == fate or of_the_ground(words[1])
 	for _, id in ipairs(APART) do apart = apart or words[1] == A.text(id) end
 	return name .. (apart and ", " or " ") .. table.concat(words, ", ")
 end

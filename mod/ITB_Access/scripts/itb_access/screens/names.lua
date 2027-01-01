@@ -13,13 +13,14 @@ A.names = T
 
 local AT = A.game.name_window          -- the places inside the game's window
 
+-- the names of signs, see char_ in strings.lua
 local SIGNS = {
 	[" "] = "space", ["."] = "dot", [","] = "comma", ["-"] = "dash", ["_"] = "underline",
-	["'"] = "apostrophe", ['"'] = "quote", ["!"] = "exclamation mark", ["?"] = "question mark",
-	["("] = "left paren", [")"] = "right paren", ["["] = "left bracket", ["]"] = "right bracket",
+	["'"] = "apostrophe", ['"'] = "quote", ["!"] = "exclamation", ["?"] = "question",
+	["("] = "left_paren", [")"] = "right_paren", ["["] = "left_bracket", ["]"] = "right_bracket",
 	[":"] = "colon", [";"] = "semicolon", ["/"] = "slash", ["|"] = "bar", ["*"] = "star",
-	["+"] = "plus", ["="] = "equals", ["<"] = "less than", [">"] = "greater than",
-	["^"] = "caret", ["~"] = "tilde", ["`"] = "grave", ["#"] = "number sign", ["@"] = "at",
+	["+"] = "plus", ["="] = "equals", ["<"] = "less", [">"] = "greater",
+	["^"] = "caret", ["~"] = "tilde", ["`"] = "grave", ["#"] = "number", ["@"] = "at",
 	["$"] = "dollar", ["%"] = "percent", ["&"] = "and",
 }
 
@@ -67,7 +68,7 @@ local function colour(object)
 end
 
 local function spoken(sign)
-	if SIGNS[sign] then return SIGNS[sign] end
+	if SIGNS[sign] then return A.text("char_" .. SIGNS[sign]) end
 	if sign:match("^%u$") then return A.text("capital", sign) end
 	return sign
 end

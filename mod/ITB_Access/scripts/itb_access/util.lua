@@ -44,12 +44,33 @@ end
 
 function A.clean(s)
 	if s == nil then return "" end
-	return A.trim((tostring(s):gsub("[ \t\r\n]+", " ")))
+	-- some translations of the game have a backslash before a quotation mark
+	return A.trim((tostring(s):gsub("[ \t\r\n]+", " "):gsub("\\(['\"])", "%1")))
+end
+
+-- A sentence of the game without its full stop, for a place where more words
+-- follow. Some languages have one after an objective or a weapon, English has
+-- none. That of "A.C.I.D." stays.
+function A.phrase(s)
+	if s:find("%.%u%.$") then return s end
+	return (s:gsub("([^%.])%.$", "%1"):gsub("。$", ""))
 end
 
 -- The first letter in capitals, for a line of its own.
 function A.capital(s)
 	return s:sub(1, 1):upper() .. s:sub(2)
+end
+
+-- True when a text ends with a sign that makes the voice pause. Chinese,
+-- Japanese and Arabic have signs of their own, two or three bytes long.
+local STOPS = { "。", "！", "？", "：", "；", "，", "、", "…", "؟", "،", "؛" }
+
+function A.has_stop(text, only_end)
+	if text:find(only_end and "[%.!%?]$" or "[%.!%?:;,]$") then return true end
+	for i = 1, only_end and 3 or #STOPS do
+		if text:sub(-#STOPS[i]) == STOPS[i] then return true end
+	end
+	return false
 end
 
 -- Puts sentences together so that the voice pauses between them.
@@ -58,11 +79,22 @@ function A.join(parts)
 	for _, part in ipairs(parts) do
 		local text = A.clean(part)
 		if text ~= "" then
-			if not text:find("[%.!%?:;,]$") then text = text .. "." end
+			if not A.has_stop(text) then text = text .. A.language.stop end
 			out[#out + 1] = text
 		end
 	end
 	return table.concat(out, " ")
+end
+
+-- Where the next sentence may end: the number of its last byte. Chinese and
+-- Japanese have no space after a sentence.
+local function next_stop(line, from)
+	local _, best = line:find("[%.!%?]+ ", from)
+	for i = 1, 3 do
+		local _, e = line:find(STOPS[i], from, true)
+		if e and e < #line and (not best or e < best) then best = e end
+	end
+	return best
 end
 
 --[[
@@ -77,7 +109,7 @@ function A.lines(text, out)
 			local stop = nil
 			local from = 1
 			while true do
-				local _, e = line:find("[%.!%?]+ ", from)
+				local e = next_stop(line, from)
 				if not e then break end
 				-- not after a number or within a sentence, as in "1. " or "A.C.I.D. and"
 				if e >= 12 and line:match("^[^%l]", e + 1) then stop = e break end

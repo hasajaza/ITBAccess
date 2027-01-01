@@ -154,8 +154,9 @@ F.answer = answer_lines
 
 --[[
 	Goes to the next of several places. Whoever has looked elsewhere in the
-	meantime goes on with the one after the last. nothing is what is said when
-	there are none: the name of a text, or a function that returns it.
+	meantime goes on with the one after the last. The attacks are told in their
+	order, so they begin with the first. nothing is what is said when there are
+	none: the name of a text, or a function that returns it.
 --]]
 function F.jump(id, places, nothing)
 	local battle = B.now()
@@ -169,6 +170,7 @@ function F.jump(id, places, nothing)
 	for i, p in ipairs(places) do
 		if p.x == x and p.y == y then at = i end
 	end
+	if id == "attacked" and not F.jumps[id] then at = 0 end
 	at = (at or F.jumps[id] or 0) % #places + 1
 	F.jumps[id] = at
 	local before = A.config.positions and #places > 1 and A.text("position", at, #places) or nil
@@ -791,6 +793,8 @@ local function tick()
 	end
 
 	watch_game_keys(battle, now)
+	-- other attacks in the next turn, so Alt+V begins with the first again
+	if battle.phase ~= B.TURN then F.jumps.attacked = nil end
 	if answer and answer.press == "a" and now.armed > 0 and not answer.early and R.busy() then answer.fired = A.now() end
 	if not last then last = now return end
 	if waiting and same(waiting, now) then steady = steady + 1 else waiting, waiting_at, steady = now, A.now(), 0 end

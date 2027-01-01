@@ -26,6 +26,9 @@ The addresses and object layouts the library uses are in native/game_1_2_93.h. T
 
 - main: puts the modules together and drives them once per frame.
 - native: loads the library. If that fails, a text opens in Notepad.
+- strings: every message of the mod in English. A text takes its values at numbered places, so that a translation can put them in another order.
+- language: gives the messages in the language of the game. It looks in every frame which language that is, by a text of the game that is different in all of them, because the table Settings changes only when the options are closed. It also knows the plural forms and the full stop of each language. A message without a translation is said in English.
+- languages: one file for each language with all messages.
 - speech: answers to keys interrupt, events wait their turn, repeated lines are dropped, everything goes into the history.
 - keys: which key does what, clashes with the keys of the game, changed keys.
 - game: everything the Lua side reads from the memory of the game, with names: which squads are unlocked, which medals are won, what a mech carries. It only reads.
@@ -59,11 +62,16 @@ The addresses and object layouts the library uses are in native/game_1_2_93.h. T
 - screens/workshop: that window as one list, the choice of a weapon or pilot, and what to put where from the storage.
 - screens/battle: the battle itself: the cursor, choosing, moving, aiming, firing, placing the mechs, the test of a mech, and why a key has no effect.
 - battleinfo and battlekeys: what single keys read in a battle, the ways to the next thing of a kind, the reading lists, and which key does what.
+- stock: the keys for reputation, cores, defense and power of the grid. The game does not store the defense as one number: it adds up three parts whenever it draws it, and campaign does the same.
 - screens/loader: the windows of the mod loader. They are built from widgets in Lua, so this module reads the widgets themselves and calls the functions a mouse click or dragging would call. It works for the windows of other mods too.
 
 ## Adding a screen
 
 Write a file in screens, call A.screens.register with a table as described at the top of screens.lua, and add its name to the list in main.lua. A screen gives its introduction, its focus and its reading lists; saying them at the right moment is done for it. Words of the mod go into strings.lua. Words of the game are never copied, they are read from the screen or through the game's own text table, so they appear in the language of the game.
+
+## Correcting or adding a translation
+
+The translations are in mod/ITB_Access/scripts/itb_access/languages, one file for each language, in UTF-8 without a mark at the beginning. Each line has the name of a message and its text. Places such as %s and %1$s are filled by the mod: each of them must stay, and with numbers they can change their order. A text with a number can have further forms, whose names end in _none, _one, _two or _few; FORMS in language.lua tells which number takes which form. The entry tips pairs words of the game's own tips, which name keys of the mouse or the controller, with what the mod says instead. A file that lacks a message, or cannot be read, does no harm: what is missing is said in English.
 
 Alt+F7 writes everything the library sees on the present screen to the log. This is the place to start. The line "display:" of the log tells the size in which the game draws and its display settings; nothing in the mod depends on them.
 

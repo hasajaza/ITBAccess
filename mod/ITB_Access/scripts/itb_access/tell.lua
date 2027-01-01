@@ -25,11 +25,7 @@ local function add(list, text)
 end
 
 -- "one" and "many" words for a number
-function W.count(id, n)
-	if n == 1 and A.words[id .. "_one"] then return A.text(id .. "_one", n) end
-	if n == 0 and A.words[id .. "_none"] then return A.text(id .. "_none") end
-	return A.text(id, n)
-end
+W.count = A.count
 
 -- --------------------------------------------------------------- units
 
@@ -169,7 +165,7 @@ local function state_lines(unit, out)
 end
 
 -- What a unit does just by being there, such as the gift of a Psion.
-local function passive_line(unit)
+function W.passive_line(unit)
 	local def = rawget(_G, unit.type)
 	local id = type(def) == "table" and type(def.Tooltip) == "string" and def.Tooltip or ""
 	local name, about = A.game_text(id .. "_Name"), A.game_text(id .. "_Description")
@@ -578,7 +574,7 @@ function W.unit_lines(battle, unit, out)
 	add(out, A.threats.of_unit_text(battle, unit))
 	if #unit.covers > 0 then add(out, A.text("unit_covers", T.names(B.places(unit)))) end
 	state_lines(unit, out)
-	add(out, passive_line(unit))
+	add(out, W.passive_line(unit))
 	W.weapon_lines(unit, out)
 	add(out, W.pilot_line(unit))
 	for i = before + 1, #out do out[i] = A.capital(out[i]) end

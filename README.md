@@ -10,7 +10,7 @@ This is a public beta. A whole campaign has been played with it, but on few comp
 
 ## Download
 
-Get ITB_Access-3.0.0-beta2.zip from https://github.com/hasajaza/ITBAccess/releases
+Get ITB_Access-3.0.0-beta3.zip from https://github.com/hasajaza/ITBAccess/releases
 
 ## What it can do
 
@@ -23,6 +23,7 @@ Get ITB_Access-3.0.0-beta2.zip from https://github.com/hasajaza/ITBAccess/releas
 - The combat simulation, the tips and questions of the game, and the end of a campaign with the choice of the pilot who goes on.
 - Reading again at any time: the last messages, the whole screen, and lists that you read line by line.
 - Your own keys, if you like others better.
+- All 17 languages of the game: the mod speaks the language that you have chosen in the options of the game.
 
 ## What has changed since version 2
 
@@ -66,6 +67,7 @@ Close the game and press Enter on remove.cmd. The mod is deleted, and version 2 
 - F3 stops speaking.
 - F5 opens the settings of the mod.
 - F6 lists the keys that work on the present screen.
+- Alt+1 says your reputation, Alt+2 the reactor cores in stock, Alt+3 the defense of the grid, Alt+4 the power of the grid. They work on every screen while a campaign runs.
 - I gives the information of the game about the focused item.
 
 In a battle:
@@ -75,11 +77,25 @@ In a battle:
 - Enter moves the mech to the tile, or fires at it once a weapon is ready.
 - W takes the next weapon. Page Down goes to the next tile you can choose. K puts the weapon away.
 - T reads what will happen after your turn. I reads everything about the tile. O reads the mission.
+- Alt+A tells the order of what happens after your turn, step by step: fire, the surroundings, the attacks of the Vek, trains and rockets, and where Vek will emerge. Alt+V goes to the next tile that will be hit.
+- Alt+W says which of your mechs can still do something, Alt+I tells of the selected one.
 - Space ends the turn.
 
 For the upgrades of your mechs, press X on the map of an island, or A, S or D for one of the three mechs. Enter switches the power of an entry on and off or puts something from the storage into a mech, Y puts a core into the reactor, K closes the window.
 
 All keys are in the file KEYS. Please use the left Alt key: on many keyboards the right one is Alt Gr and counts as Ctrl and Alt together.
+
+## Languages
+
+The texts of the game have always been read in the language of the game. The messages of the mod itself follow that language too: English, French, German, Italian, Spanish, Spanish for Latin America, Brazilian Portuguese, Polish, Russian, Swedish, Turkish, Arabic, Thai, Japanese, Korean, and Chinese in simplified and in traditional signs. Choose the language in the game: Options, Select language. The mod changes with it at once. Nothing has to be set in the mod.
+
+If you would rather hear the messages of the mod in English, switch off "Messages of the mod in the language of the game" in its settings, F5.
+
+Your screen reader needs a voice that speaks the language. The mod cannot choose the voice.
+
+The translations are new, and nobody who speaks these languages has checked them while playing. If something sounds wrong, or could be said better, please tell us: the language, what the mod said, and how it should be. F1 says the last message again, and the file itb_access.log holds every message as text, in lines with the word "said", so you can copy it from there.
+
+This file, the file KEYS and the installer are in English only. F6 in the game lists the keys of each screen in your language.
 
 ## Screen and display settings
 
@@ -115,13 +131,13 @@ Open an issue at https://github.com/hasajaza/ITBAccess/issues or write in the to
 - which screen reader you use, and its version
 - the version of the mod; F7 says it
 
-Press Alt+F7 on the screen where it happened, and add the file itb_access.log from Documents, My Games, Into The Breach. Copy it before you start the game twice more, because each start begins a new one and only the last two are kept.
+Press Alt+F7 on the screen where it happened. In an issue, add the file itb_access.log from Documents, My Games, Into The Breach. The forum takes no files: open the log with Notepad and paste its last part into your post. Copy the file before you start the game twice more, because each start begins a new one and only the last two are kept.
 
 ## What has been tried, and what has not
 
 Played through on a real Windows, with the full screen and Larger Fonts: a whole campaign from the first island to the closing scene and the choice of the pilot who goes on, the first island with JAWS and the rest with NVDA; the hangar with squads bought and put together, the test of a mech, the combat simulation, the store, time pods and saved campaigns.
 
-Tried in the running game under Wine on Linux: every mission of the four islands, every leader of the Vek, both parts of the last battle, all squads, all windows of the game and of the mod loader, the real NVDA 2025.3.3, and sizes from 1024 by 768 to 3840 by 2160, also very wide ones, in a window and in full screen.
+Tried in the running game under Wine on Linux: every mission of the four islands, every leader of the Vek, both parts of the last battle, all squads, all windows of the game and of the mod loader, the real NVDA 2025.3.3, a battle in each of the 17 languages, and sizes from 1024 by 768 to 3840 by 2160, also very wide ones, in a window and in full screen.
 
 Not tried yet, so reports about these help most:
 
@@ -130,6 +146,7 @@ Not tried yet, so reports about these help most:
 - on a real Windows, screens other than 1920 by 1200 at a scaling of 125 percent, several screens, and HDR
 - closing and starting the screen reader while the game runs
 - a controller that is used at the same time as the keyboard
+- the messages of the mod in the other languages, heard by somebody who speaks them
 
 ## For developers
 

@@ -94,10 +94,13 @@ key("next_mech", "Alt+M", function() F.next_place("mechs") end)
 key("take_unit", "Alt+P", F.take_unit)
 key("squad", "Alt+U", read(function(battle) return F.squad_lines(battle) end))
 key("order", "Alt+A", read(function(battle)
-	local out = { H.order_text(battle) }
-	for _, line in ipairs(F.vek_lines(battle)) do out[#out + 1] = line end
-	return out
+	if battle.phase == B.DEPLOYMENT then return { A.text("still_deploying") } end
+	return F.order_lines(battle)
 end))
+key("active", "Alt+W", with(function(battle)
+	if F.may_act(battle) then F.answer(F.active_lines(battle)) end
+end))
+key("selected", "Alt+I", read(function(battle) return F.selected_lines(battle) end))
 key("distance", "Alt+L", read(function(battle, x, y) return { F.distance_text(battle, x, y) } end))
 key("row", "Alt+R", read(function(battle, x, y) return F.line_of_tiles(battle, x, y, false) end))
 key("column", "Alt+C", read(function(battle, x, y) return F.line_of_tiles(battle, x, y, true) end))
@@ -110,4 +113,12 @@ key("next_object", "Alt+N", function() F.next_place("objects") end)
 key("pod", "Alt+T", function() F.next_place("pods", "no_pod") end)
 key("environment", "Alt+E", read(function(battle) return F.surroundings_lines(battle) end))
 key("next_special", "Alt+F", function() F.next_place("special") end)
+-- before the Vek have chosen, nobody can say that nothing will be hit
+local function none_attacked(battle)
+	if battle.phase == B.DEPLOYMENT then return A.text("still_deploying") end
+	local remark = H.remarks(battle)[1]
+	if remark and battle.phase ~= B.TURN then return remark end
+	return A.join { remark or "", A.text("none_attacked") }
+end
+key("next_attacked", "Alt+V", function() F.next_place("attacked", none_attacked) end)
 key("next_marked", "Alt+G", function() F.next_place("marked", "no_environment") end)

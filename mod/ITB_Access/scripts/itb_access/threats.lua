@@ -533,6 +533,27 @@ function H.signs(battle)
 	return order
 end
 
+--[[
+	The tiles of such a mark for somebody who wants to know who is in danger:
+	"Combat Mech at D5; building at E5; nobody on F5 and G5". Water or a hole
+	does nothing to a unit that flies, so that is told too.
+--]]
+function H.sign_places(battle, sign)
+	local out, free = {}, {}
+	for _, tile in ipairs(sign.tiles) do
+		local who, unit = H.occupant(battle, tile.x, tile.y)
+		if unit or tile.terrain == B.BUILDING then
+			local flies = unit and W.states(unit).flying
+			out[#out + 1] = A.text("unit_at", who, T.name(tile.x, tile.y)) .. (flies and ", " .. A.text("state_flying") or "")
+		else
+			free[#free + 1] = tile
+		end
+	end
+	if #out == 0 then return T.names(free) end
+	if #free > 0 then out[#out + 1] = A.text("sign_nobody", T.names(free)) end
+	return table.concat(out, "; ")
+end
+
 -- "F1", or "F1, blocked by Cannon Mech"
 local function arrival(battle, place)
 	local who, unit = H.occupant(battle, place.x, place.y)
@@ -540,15 +561,19 @@ local function arrival(battle, place)
 	return unit and A.text("emerge_blocked", name, who) or name
 end
 
-function H.arrivals_text(battle)
+-- all of them, and how many
+function H.arrival_places(battle)
 	local places, blocked = {}, false
 	for i, place in ipairs(battle.coming) do
 		places[i] = arrival(battle, place)
 		blocked = blocked or places[i]:find(",") ~= nil
 	end
-	if #places == 0 then return A.text("emerge_none") end
-	if #places == 1 then return A.text("emerge_one", places[1]) end
-	return A.text("emerge_many", #places, blocked and table.concat(places, "; ") or A.list_text(places))
+	return blocked and table.concat(places, "; ") or A.list_text(places), #places
+end
+
+function H.arrivals_text(battle)
+	local places, count = H.arrival_places(battle)
+	return A.count("emerge", count, places)
 end
 
 -- "Order: 1 Fire Damage, 2 Environment, 3 to 5 Enemy Actions, 6 Enemies Emerge"

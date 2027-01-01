@@ -14,6 +14,7 @@ local ENGINE_TEXT = { auto = "engine_auto", JAWS = "engine_jaws", NVDA = "engine
 local function on_off(name, text)
 	local function flip()
 		A.config.set(name, not A.config[name])
+		A.language.follow()
 		A.speech.start()
 	end
 	return {
@@ -150,6 +151,7 @@ function S.open()
 			on_off("positions", "set_positions"),
 			on_off("talk", "set_talk"),
 			on_off("hints", "set_hints"),
+			on_off("game_language", "set_language"),
 			{ text = A.text("set_keys"), run = open_keys },
 			{ text = A.text("set_reset_keys"), run = function()
 				A.config.keys = {}

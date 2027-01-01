@@ -1,5 +1,15 @@
 # Changes
 
+## 3.0.0-beta3
+
+- Four new keys tell at once what the bar at the top of the screen shows: Alt+1 the reputation, Alt+2 the reactor cores in stock, Alt+3 the defense of the grid, Alt+4 the power of the grid. They work on every screen of a campaign, also in a battle and while a window covers the bar. F5, Change keys, puts them on other keys.
+- Three new keys in a battle. Alt+W says which of your units can still move or act, and nothing about the others. Alt+V moves the cursor to the next tile that will be hit after your turn, with who attacks it and how hard; in every turn it begins with the first attack. Alt+I tells of the selected mech, its place, health, moves and weapons, and leaves the cursor where it is.
+- Alt+A, the order of what happens after your turn, now tells every step with what stands behind it, and with the numbers of the game: who burns, which Vek stand in the smoke of a storm, what a Psion does, the surroundings by name with their tiles, each attack of the Vek, trains, rockets and others with their names and what they do, and where Vek will emerge. Steps that do not come are left out.
+- Alt+E says who stands on the marked tiles: a mech, a Vek, another unit or a building, and whether the unit flies.
+- The messages of the mod are translated into all languages of the game, and the mod follows the language that is chosen in the options of the game. Before, only the texts of the game were in that language. Nobody who speaks these languages has checked the translations yet; README tells how to report a wrong one. F5 has a new setting, "Messages of the mod in the language of the game"; without it they are in English.
+- In Polish, Russian and Swedish the name of who speaks was read as a part of the words, without a colon. Now it comes first, as in the other languages.
+- In some languages a full stop of the game stood in the middle of a sentence of the mod, and some names had a stray backslash. Both are gone.
+
 ## 3.0.0-beta2
 
 - The game and the mod loader have a console for developers. The key left of 1, right below Escape, opens it, and from then on it takes every key: no mech could be chosen, the turn could not be ended, F1 and F6 were dead, and the mod did not say why. Now the mod says when the console opens and closes, a key pressed meanwhile tells it again, and Escape closes it.

@@ -33,7 +33,7 @@ local words = {
 	console_closed = "Console closed.",
 	typing = "Type now. Enter or Escape ends typing.",
 	unavailable = "unavailable",
-	percent = "%s percent",
+	percent = "%s percent", percent_sign = "%d%%",
 	position = "%d of %d",
 	focus_on = "The focus is on %s",
 	button = "button",
@@ -128,7 +128,7 @@ local words = {
 	region_map = "Map of %s",
 	hint_region_map = "Arrows go through the regions, then through what you own and your mechs. Enter opens a mission, N goes to the next one, R reads the rewards. Page Down reads more, F6 lists the keys.",
 	map_no_way_back = "There is nothing to go back to here. Escape opens the menu.",
-	not_now = "Not possible now.",
+	not_now = "Not possible now.", no_campaign = "No campaign is running.",
 	island_at = "%s island, %s",
 	island_unknown = "Island, %s",
 	place_at = "%s, %s",
@@ -188,8 +188,13 @@ local words = {
 	walk_failed = "The game did not go there, so nothing was done.",
 	tip = "Tip: %s",
 	tip_at = "Tip at %s: %s",
-	arrow_keys = "arrow keys",
-	key = "%s key", press_key = "press the %s key",
+	-- what the game says around a button, and the words for a key, see screens/tips.lua
+	tips = {
+		{ "hold down the %s", "press the %s key" }, { "Hold down the %s", "Press the %s key" },
+		{ "hold down %s", "press the %s key" }, { "Hold down %s", "Press the %s key" },
+		{ "hold %s", "press the %s key" }, { "Hold %s", "Press the %s key" },
+		{ "%s", "%s key" }, { "[Left Stick]", "arrow keys" },
+	},
 	profile_needed = "The game needs a profile. Choose one here, or create a new one",
 	profile_other_files = "The folder of the deleted profile %s holds other files, so it stays. At the next start the game lists it again, as %s",
 	profile_folder_stays = "The folder of the deleted profile %s could not be removed yet. The mod goes on trying. Otherwise the game lists it again at the next start, as %s",
@@ -242,6 +247,25 @@ local words = {
 	deleted = "%s deleted",
 	capital = "capital %s",
 
+	-- signs, as they are said while typing
+	char_space = "space", char_dot = "dot", char_comma = "comma", char_dash = "dash", char_underline = "underline",
+	char_apostrophe = "apostrophe", char_quote = "quote", char_exclamation = "exclamation mark",
+	char_question = "question mark", char_left_paren = "left paren", char_right_paren = "right paren",
+	char_left_bracket = "left bracket", char_right_bracket = "right bracket", char_colon = "colon",
+	char_semicolon = "semicolon", char_slash = "slash", char_bar = "bar", char_star = "star", char_plus = "plus",
+	char_equals = "equals", char_less = "less than", char_greater = "greater than", char_caret = "caret",
+	char_tilde = "tilde", char_grave = "grave", char_number = "number sign", char_at = "at", char_dollar = "dollar",
+	char_percent = "percent", char_and = "and",
+
+	-- keys, as they are said
+	key_Enter = "Enter", key_Escape = "Escape", key_Backspace = "Backspace", key_Tab = "Tab", key_Space = "Space",
+	key_Delete = "Delete", key_Insert = "Insert", key_Home = "Home", key_End = "End", key_PageUp = "Page Up",
+	key_PageDown = "Page Down", key_Up = "Up arrow", key_Down = "Down arrow", key_Left = "Left arrow",
+	key_Right = "Right arrow", key_Pause = "Pause", key_Menu = "Menu", key_Alt = "Alt", key_Shift = "Shift",
+	key_Comma = "Comma", key_Minus = "Minus", key_Period = "Period", key_Slash = "Slash", key_Semicolon = "Semicolon",
+	key_Equals = "Equals", key_LeftBracket = "Left bracket", key_RightBracket = "Right bracket",
+	key_Backslash = "Backslash", key_Quote = "Quote", key_Backquote = "Backquote",
+
 	-- review
 	buffer_item = "Item",
 	buffer_screen = "Screen",
@@ -269,6 +293,7 @@ local words = {
 	set_positions = "Say positions in lists",
 	set_hints = "Say key hints",
 	set_talk = "Say what pilots and CEOs say",
+	set_language = "Messages of the mod in the language of the game",
 	set_keys = "Change keys",
 	set_reset_keys = "Set all keys back",
 	set_close = "Close",
@@ -295,6 +320,8 @@ local words = {
 	act_keys = "keys for this screen",
 	act_selftest = "self test",
 	act_dump = "write this screen to the log file",
+	act_stock_reputation = "your reputation", act_stock_cores = "the reactor cores in stock",
+	act_stock_defense = "the defense of the grid", act_stock_power = "the power of the grid",
 	act_arrows = "move through what there is here",
 	act_arrows_read = "read line by line",
 	act_up = "up",
@@ -335,10 +362,22 @@ local words = {
 
 A.words = words
 
+-- "%2$s: %1$s" takes the values in another order.
+local function fill(text, ...)
+	if not text:find("%%%d%$") then return text:format(...) end
+	local values, ordered = { ... }, {}
+	text = text:gsub("%%(%d)%$", function(i)
+		ordered[#ordered + 1] = values[tonumber(i)]
+		return "%"
+	end)
+	return text:format(unpack(ordered))
+end
+
+-- A.words are those of the language in use, see language.lua.
 function A.text(id, ...)
-	local text = words[id]
+	local text = A.words[id]
 	if not text then return tostring(id) end
 	if select("#", ...) == 0 then return text end
-	local ok, filled = pcall(string.format, text, ...)
+	local ok, filled = pcall(fill, text, ...)
 	return ok and filled or text
 end

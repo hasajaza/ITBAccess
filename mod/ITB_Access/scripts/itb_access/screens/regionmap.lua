@@ -100,7 +100,7 @@ end
 local KINDS = { [0] = "reputation", "power", "core", "pod" }
 
 local function amount(kind, count)
-	return A.text("reward_" .. (KINDS[kind] or "other") .. (count == 1 and "_one" or ""), count)
+	return A.count("reward_" .. (KINDS[kind] or "other"), count)
 end
 
 -- "2 reputation, 1 grid power"
@@ -116,15 +116,16 @@ end
 -- How an objective went, once the battle is over. That of the combat
 -- simulation pays nothing.
 local function result_line(o)
-	if o.reached <= 0 then return o.text .. ", " .. A.text("failed") end
-	if o.worth <= 0 then return A.text("reached", o.text) end
-	if o.reached < o.worth then return A.text("paid_part", o.text, o.reached, amount(o.kind, o.worth)) end
-	return A.text("paid", o.text, amount(o.kind, o.worth))
+	local text = A.phrase(o.text)
+	if o.reached <= 0 then return text .. ", " .. A.text("failed") end
+	if o.worth <= 0 then return A.text("reached", text) end
+	if o.reached < o.worth then return A.text("paid_part", text, o.reached, amount(o.kind, o.worth)) end
+	return A.text("paid", text, amount(o.kind, o.worth))
 end
 
 local function objective_line(r, o)
 	if r.state ~= C.MISSION then return result_line(o) end
-	return o.worth > 0 and A.text("pays", o.text, amount(o.kind, o.worth)) or o.text
+	return o.worth > 0 and A.text("pays", A.phrase(o.text), amount(o.kind, o.worth)) or o.text
 end
 M.objective_line, M.result_line, M.sum, M.amount = objective_line, result_line, sum, amount
 
@@ -268,7 +269,7 @@ list = A.window.list {
 		if here ~= place then place, list.at = here, nil end
 		if map.finished then return Maps.opening { title(), A.text("island_finished") } end
 		local count = #with_mission(map)
-		return Maps.opening { title(), A.text(count == 1 and "missions_one" or "missions", count) }
+		return Maps.opening { title(), A.count("missions", count) }
 	end,
 	again = function() return Maps.new_alerts() end,
 	text = Maps.texts,

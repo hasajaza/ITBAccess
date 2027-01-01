@@ -7,14 +7,14 @@ for _, name in ipairs({
 	"util", "strings", "log", "config", "native", "game", "speech", "keys", "pad", "mouse", "walk", "scene",
 	"loaderview", "list", "review", "screens", "info", "toggles", "console", "settings", "selftest", "campaign", "talk", "popups", "tiles",
 	"workshop",
-	"battletexts", "board", "tell", "threats", "aim", "narrator",
+	"battletexts", "language", "board", "tell", "threats", "aim", "narrator",
 	"maps", "screens/window", "screens/entries", "screens/mainmenu", "screens/loader", "screens/names", "screens/profiles",
 	"screens/credits",
 	"screens/hangar", "screens/squads", "screens/squadeditor", "screens/pilots", "screens/difficulty",
 	"screens/achievements", "screens/statistics", "screens/language",
 	"screens/options", "screens/gamemenu", "screens/tips", "screens/islandmap", "screens/regionmap",
 	"screens/mission", "screens/victory", "screens/news", "screens/ending", "screens/choice", "screens/offers", "screens/workshop", "screens/battle", "battleinfo",
-	"actions", "battlekeys",
+	"stock", "actions", "battlekeys",
 }) do
 	A.part(name)
 end
@@ -48,6 +48,7 @@ local was_focused = true
 
 function A.frame()
 	local now = A.now()
+	A.language.follow()
 	if A.native.ready then
 		A.native.collect_log()
 		A.pad.tick()
@@ -92,6 +93,7 @@ end
 function A.start()
 	A.log("ITB Access %s, mod loader %s", A.version, tostring(modApi.version))
 	A.config.load()
+	A.language.follow()
 	A.native.start()
 	A.speech.start()
 	A.keys.rebuild()

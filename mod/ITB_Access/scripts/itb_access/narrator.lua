@@ -60,6 +60,7 @@ local function complete(battle)
 	H.attacks(battle)
 	W.in_water(battle)
 	battle.objectives = B.objectives(battle)
+	battle.language = A.language.in_use()     -- another one changes the words of an objective
 	battle.turns = B.turns_left(battle)
 	return battle
 end
@@ -455,7 +456,7 @@ local function about_objectives(before, after, out)
 		local o0 = before.objectives[i]
 		if not o0 then out[#out + 1] = A.text("objective_new", o.text)
 		elseif o.state ~= o0.state and OBJECTIVE[o.state] then out[#out + 1] = A.text(OBJECTIVE[o.state], o.text)
-		elseif o.text ~= o0.text then out[#out + 1] = o.text end
+		elseif o.text ~= o0.text and before.language == after.language then out[#out + 1] = o.text end
 	end
 end
 

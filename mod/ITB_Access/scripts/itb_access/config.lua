@@ -15,6 +15,7 @@ local defaults = {
 	positions = true,         -- "3 of 9"
 	hints = true,             -- which keys work, once per screen and session
 	talk = true,              -- say the remarks of pilots and CEOs
+	game_language = true,     -- the mod's own messages in the language of the game
 }
 
 local C = { keys = {} }       -- keys: action name = key name, changes only
